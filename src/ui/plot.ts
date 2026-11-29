@@ -1,7 +1,7 @@
 import { binGrid, logLevels, marchingSquares, probabilityLevels, smooth } from "../core/contour";
 import type { Gate } from "../core/gates";
 import { handles } from "../core/gate-edit";
-import type { Transform } from "../core/transforms";
+import { scaledColumn, type Transform } from "../core/transforms";
 
 export const M = { left: 60, right: 14, top: 14, bottom: 46 };
 
@@ -39,7 +39,7 @@ function ramp(t: number): [number, number, number] {
 }
 
 // Plots draw at most this many events, evenly spaced through the file; gates and statistics always use every event.
-// A million points already fill a 220×220 density grid, and transforming more makes large files freeze the page.
+// A million points already fill a 220×220 density grid. Display units come from the shared cache, which gates fill anyway.
 const DRAW_LIMIT = 1_000_000;
 const drawStep = (n: number) => Math.max(1, Math.ceil(n / DRAW_LIMIT));
 
@@ -48,10 +48,11 @@ export function drawDensity(f: Frame, xs: Float32Array, ys: Float32Array, xt: Tr
   const bins = new Uint32Array(G * G);
   let max = 0;
   const step = drawStep(xs.length);
+  const us = scaledColumn(xs, xt.spec), vs = scaledColumn(ys, yt.spec);
   for (let e = 0; e < xs.length; e += step) {
     if (mask && !mask[e]) continue;
-    const u = xt.forward(xs[e]!);
-    const v = yt.forward(ys[e]!);
+    const u = us[e]!;
+    const v = vs[e]!;
     if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) continue;
     const k = Math.floor((1 - v) * G) * G + Math.floor(u * G);
     const c = ++bins[k]!;
@@ -74,7 +75,8 @@ export function drawDensity(f: Frame, xs: Float32Array, ys: Float32Array, xt: Tr
 /** Display units (0..1) of every `step`-th event, NaN where the mask leaves an event out. Used by the all-pairs grid. */
 export function units(xs: Float32Array, t: Transform, mask: Uint8Array | undefined, step: number): Float32Array {
   const out = new Float32Array(Math.ceil(xs.length / step));
-  for (let e = 0, k = 0; e < xs.length; e += step, k++) out[k] = mask && !mask[e] ? NaN : t.forward(xs[e]!);
+  const all = scaledColumn(xs, t.spec);
+  for (let e = 0, k = 0; e < xs.length; e += step, k++) out[k] = mask && !mask[e] ? NaN : all[e]!;
   return out;
 }
 
@@ -108,9 +110,10 @@ export const PLOT_STYLES: [PlotStyle, string][] = [
 function plotted(xs: Float32Array, ys: Float32Array, xt: Transform, yt: Transform, mask?: Uint8Array) {
   const step = drawStep(xs.length);
   const us: number[] = [], vs: number[] = [];
+  const xu = scaledColumn(xs, xt.spec), yu = scaledColumn(ys, yt.spec);
   for (let e = 0; e < xs.length; e += step) {
     if (mask && !mask[e]) continue;
-    const u = xt.forward(xs[e]!), v = yt.forward(ys[e]!);
+    const u = xu[e]!, v = yu[e]!;
     if (u >= 0 && u < 1 && v >= 0 && v < 1) { us.push(u); vs.push(v); }
   }
   return { us, vs };
@@ -187,9 +190,10 @@ export function drawHistogram(f: Frame, xs: Float32Array, xt: Transform, mask?: 
   const B = 256;
   const bins = new Uint32Array(B);
   const step = drawStep(xs.length);
+  const us = scaledColumn(xs, xt.spec);
   for (let e = 0; e < xs.length; e += step) {
     if (mask && !mask[e]) continue;
-    const u = xt.forward(xs[e]!);
+    const u = us[e]!;
     if (u >= 0 && u < 1) bins[Math.floor(u * B)]!++;
   }
   const max = opts.max ?? Math.max(1, ...bins);
@@ -224,9 +228,10 @@ export function drawOverlay(f: Frame, layers: OverlayLayer[], xt: Transform, nor
   const all = layers.map(({ xs, mask }) => {
     const bins = new Uint32Array(B);
     const step = drawStep(xs.length);
+    const us = scaledColumn(xs, xt.spec);
     for (let e = 0; e < xs.length; e += step) {
       if (mask && !mask[e]) continue;
-      const u = xt.forward(xs[e]!);
+      const u = us[e]!;
       if (u >= 0 && u < 1) bins[Math.floor(u * B)]! += step; // scale skipped events back so raw counts stay comparable
     }
     return bins;

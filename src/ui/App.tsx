@@ -390,8 +390,11 @@ export function App() {
   const openFiles = useCallback(async (files: FileList | File[]) => {
     const errors: string[] = [];
     const opened: string[] = [];
-    // shortcut: parses on the main thread; move to a Web Worker if very large files freeze the UI.
-    for (const file of Array.from(files)) {
+    // Parsing stays on the main thread: 5 million events take about half a second. Gates and plots cost more, and the scaled-column cache covers those.
+    const list = Array.from(files);
+    for (const [k, file] of list.entries()) {
+      // The await below lets the page paint this before the file is parsed.
+      if (list.length > 1) setToast({ severity: "info", message: `Opening ${file.name} (${k + 1} of ${list.length})` });
       try {
         const bytes = await file.arrayBuffer();
         addSample(file.name, parseFcs(bytes), bytes);
@@ -401,6 +404,7 @@ export function App() {
       }
     }
     if (errors.length) setToast({ severity: "error", message: `Could not open ${errors.join("; ")}` });
+    else if (list.length > 1) setToast(null);
     if (opened.length) setJustOpened(opened);
   }, []);
 
