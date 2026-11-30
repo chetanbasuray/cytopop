@@ -1,7 +1,8 @@
-import { Autocomplete, Button, IconButton, MenuItem, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
+import { Autocomplete, Button, Chip, IconButton, MenuItem, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import DeleteOutlined from "@mui/icons-material/DeleteOutlined";
 import { alpha, useTheme } from "@mui/material/styles";
 import { useEffect, useMemo, useState } from "react";
+import { parseFormula, type DerivedParameter } from "../core/formula";
 import { sampleTable, tallTable, toCsv } from "../core/populations";
 import { download } from "./model";
 import { MONO } from "./theme";
@@ -27,6 +28,8 @@ export function SampleTableDialog(props: {
   onClose: () => void;
   long: { header: string[]; rows: (string | number)[][] } | null;
   meta: number;
+  formulas: DerivedParameter[];
+  onFormulas: (f: DerivedParameter[]) => void;
 }) {
   const theme = useTheme();
   const long = props.long ?? EMPTY;
@@ -42,6 +45,9 @@ export function SampleTableDialog(props: {
   const [layout, setLayout] = useState<"wide" | "tall">("wide");
   const [selections, setSelections] = useState(loadSelections);
   const [name, setName] = useState("");
+  const [fName, setFName] = useState("");
+  const [fText, setFText] = useState("");
+  const [fError, setFError] = useState<string | null>(null);
   useEffect(() => {
     try {
       localStorage.setItem(SELECTIONS_KEY, JSON.stringify(selections));
@@ -58,8 +64,8 @@ export function SampleTableDialog(props: {
   const shownPops = (populations ?? populationChoices.filter((p) => p !== "All events")).filter((p) => populationChoices.includes(p));
   const shownMeasures = measures.filter((m) => measureChoices.includes(m));
   const table = useMemo(
-    () => (shownPops.length && shownMeasures.length ? sampleTable(long, props.meta, shownPops, shownMeasures) : null),
-    [long, props.meta, shownPops.join("\n"), shownMeasures.join("\n")], // joined so a new array with the same choices keeps the table
+    () => (shownPops.length && shownMeasures.length ? sampleTable(long, props.meta, shownPops, shownMeasures, props.formulas) : null),
+    [long, props.meta, shownPops.join("\n"), shownMeasures.join("\n"), props.formulas], // joined so a new array with the same choices keeps the table
   );
   // Each statistic column gets its own scale, so outliers stand out within that column.
   const ranges = useMemo(() => table?.header.map((_, c) => {
@@ -76,6 +82,26 @@ export function SampleTableDialog(props: {
       text: finite ? v.toLocaleString(undefined, { maximumFractionDigits: 3 }) : "–", // 3 decimals, as in the CSV
       sx: { ...num, ...(heat && finite ? { bgcolor: alpha(theme.palette.primary.main, 0.08 + 0.5 * t) } : {}) },
     };
+  };
+
+  const addFormula = () => {
+    const n = fName.trim();
+    const t = fText.trim();
+    if (!n || !t) return;
+    try {
+      parseFormula(t, populationChoices.flatMap((p) => measureChoices.map((m) => `${p} ${m}`)));
+    } catch (e) {
+      setFError((e as Error).message);
+      return;
+    }
+    if (props.formulas.some((f) => f.name === n)) {
+      setFError("A column with this name exists");
+      return;
+    }
+    props.onFormulas([...props.formulas, { name: n, formula: t }]);
+    setFName("");
+    setFText("");
+    setFError(null);
   };
 
   return (
@@ -134,6 +160,18 @@ export function SampleTableDialog(props: {
           <TextField size="small" label="Selection name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim() && table) save(); }} />
           <Button disabled={!name.trim() || !table} onClick={save}>Save selection</Button>
         </Stack>
+        <Stack direction="row" sx={{ gap: 2, flexWrap: "wrap", alignItems: "center", mb: 2 }}>
+          <TextField size="small" label="Column name" value={fName} onChange={(e) => { setFName(e.target.value); if (fError) setFError(null); }} />
+          <TextField size="small" label="Formula" value={fText} sx={{ flex: 1, minWidth: 280 }} placeholder="[T cells/CD4 Count] / [T cells Count] * 100" error={!!fError} helperText={fError || "Names are a population path and a statistic in brackets, e.g. [T cells/CD4 Count]"} onChange={(e) => { setFText(e.target.value); if (fError) setFError(null); }} />
+          <Button disabled={!fName.trim() || !fText.trim()} onClick={addFormula}>Add column</Button>
+        </Stack>
+        {props.formulas.length > 0 && (
+          <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", mb: 2 }}>
+            {props.formulas.map((f) => (
+              <Chip key={f.name} size="small" variant="outlined" label={`${f.name} = ${f.formula}`} onDelete={() => props.onFormulas(props.formulas.filter((x) => x !== f))} />
+            ))}
+          </Stack>
+        )}
         {!table ? (
           <Typography variant="body2">Choose at least one population and one statistic.</Typography>
         ) : (
@@ -168,7 +206,7 @@ export function SampleTableDialog(props: {
         <Button
           disabled={!table}
           onClick={() => {
-            const t = layout === "wide" ? table : tallTable(long, props.meta, shownPops, shownMeasures);
+            const t = layout === "wide" ? table : tallTable(long, props.meta, shownPops, shownMeasures, props.formulas);
             if (t) download(`cytopop-samples-${layout}.csv`, toCsv(t.header, t.rows), "text/csv");
           }}
         >

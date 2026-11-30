@@ -1,5 +1,6 @@
 import { applyGate, type Gate } from "./gates";
 import { cleaned } from "./qc";
+import { evaluateScalar, parseFormula, type DerivedParameter } from "./formula";
 
 export interface Population {
   id: string;
@@ -50,7 +51,7 @@ export interface PopulationStats {
   percentGrandparent: number;
 }
 
-export type ChannelStatKey = "median" | "mean" | "geoMean" | "sd" | "cv" | "rsd" | "rcv" | "p5" | "p25" | "p75" | "p95" | "mode" | "hpcv";
+export type ChannelStatKey = "median" | "mean" | "geoMean" | "sd" | "cv" | "rsd" | "rcv" | "p5" | "p25" | "p75" | "p95" | "pct" | "mode" | "hpcv";
 export type StatKey = ChannelStatKey | "si" | "pg" | "perUl" | "r";
 export const STATS: { key: StatKey; label: string; per: "channel" | "population" }[] = [
   { key: "pg", label: "% grandparent", per: "population" },
@@ -67,6 +68,7 @@ export const STATS: { key: StatKey; label: string; per: "channel" | "population"
   { key: "p25", label: "25th pct", per: "channel" },
   { key: "p75", label: "75th pct", per: "channel" },
   { key: "p95", label: "95th pct", per: "channel" },
+  { key: "pct", label: "Percentile", per: "channel" },
   { key: "mode", label: "Mode", per: "channel" },
   { key: "hpcv", label: "Half-peak CV %", per: "channel" },
   { key: "si", label: "Stain index", per: "channel" },
@@ -75,7 +77,7 @@ export const DEFAULT_STATS: StatKey[] = ["median", "mean", "cv"];
 export type ChannelStats = Record<ChannelStatKey, number>;
 
 export const EMPTY_STATS: ChannelStats = {
-  median: NaN, mean: NaN, geoMean: NaN, sd: NaN, cv: NaN, rsd: NaN, rcv: NaN, p5: NaN, p25: NaN, p75: NaN, p95: NaN, mode: NaN, hpcv: NaN,
+  median: NaN, mean: NaN, geoMean: NaN, sd: NaN, cv: NaN, rsd: NaN, rcv: NaN, p5: NaN, p25: NaN, p75: NaN, p95: NaN, pct: NaN, mode: NaN, hpcv: NaN,
 };
 
 function percentile(sorted: Float64Array, p: number): number {
@@ -89,7 +91,8 @@ function percentile(sorted: Float64Array, p: number): number {
   return sorted[lo]! * (1 - frac) + sorted[hi]! * frac;
 }
 
-export function channelStats(values: Float32Array, mask?: Uint8Array): ChannelStats {
+/** `pct` is the percentile reported as the "pct" statistic, chosen by the user. */
+export function channelStats(values: Float32Array, mask?: Uint8Array, pct = 50): ChannelStats {
   const nTotal = values.length;
   const picked = new Float64Array(nTotal);
   let n = 0;
@@ -191,7 +194,7 @@ export function channelStats(values: Float32Array, mask?: Uint8Array): ChannelSt
     hpcv = mode === 0 ? NaN : 100 * (fwhm / 2.3548) / Math.abs(mode);
   }
 
-  return { median, mean, geoMean, sd, cv, rsd, rcv, p5, p25, p75, p95, mode, hpcv };
+  return { median, mean, geoMean, sd, cv, rsd, rcv, p5, p25, p75, p95, pct: percentile(sorted, pct), mode, hpcv };
 }
 
 /** Evaluates every population against a sample. Parents are evaluated before children. */
@@ -324,6 +327,12 @@ export function volumeMicrolitres(keywords: Record<string, string>): number | un
   return undefined;
 }
 
+/** A statistic's column label; the user's percentile shows its value, e.g. "90th pct". */
+export function statLabel(key: StatKey, pct = 50): string {
+  if (key === "pct") return `${pct}${pct % 10 === 1 && pct % 100 !== 11 ? "st" : pct % 10 === 2 && pct % 100 !== 12 ? "nd" : pct % 10 === 3 && pct % 100 !== 13 ? "rd" : "th"} pct`;
+  return STATS.find((s) => s.key === key)?.label ?? key;
+}
+
 export function splitKeys(keys: StatKey[]): { population: StatKey[]; channel: StatKey[] } {
   const population: StatKey[] = [];
   const channel: StatKey[] = [];
@@ -336,7 +345,7 @@ export function splitKeys(keys: StatKey[]): { population: StatKey[]; channel: St
   return { population, channel };
 }
 
-export function statValues(keys: StatKey[], row: { cols: (Float32Array | undefined)[]; mask?: Uint8Array; count: number; percentGrandparent: number; volumeUl?: number; negative?: ChannelStats[] }): number[] {
+export function statValues(keys: StatKey[], row: { cols: (Float32Array | undefined)[]; mask?: Uint8Array; count: number; percentGrandparent: number; volumeUl?: number; negative?: ChannelStats[]; percentile?: number }): number[] {
   const { population: popKeys, channel: chanKeys } = splitKeys(keys);
   const result: number[] = [];
 
@@ -354,7 +363,7 @@ export function statValues(keys: StatKey[], row: { cols: (Float32Array | undefin
   }
 
   row.cols.forEach((col, j) => {
-    const c = col ? channelStats(col, row.mask) : EMPTY_STATS;
+    const c = col ? channelStats(col, row.mask, row.percentile) : EMPTY_STATS;
     for (const k of chanKeys) {
       const neg = row.negative?.[j];
       result.push(k === "si" ? (neg ? stainIndex(c, neg) : NaN) : c[k as ChannelStatKey]);
@@ -374,20 +383,25 @@ export function compareCounts(sample: string, before: { populations: Population[
     .filter((c) => c.before !== c.after);
 }
 
-/**
- * Pivots long statistics rows (Sample, metadata…, Population, measures…) into one row per sample,
- * with a column for each chosen population and measure; missing values are empty.
- */
-/** The same statistics as {@link sampleTable}, one row per sample, population and statistic, with fixed column names for scripts. */
-export function tallTable(long: { header: string[]; rows: (string | number)[][] }, meta: number, populations: string[], measures: string[]): { header: string[]; rows: (string | number)[][] } {
-  const wide = sampleTable(long, meta, populations, measures);
+/** The same statistics as {@link sampleTable}, one row per sample, population and statistic, with fixed column names for scripts; formula columns have an empty population. */
+export function tallTable(long: { header: string[]; rows: (string | number)[][] }, meta: number, populations: string[], measures: string[], formulas: DerivedParameter[] = []): { header: string[]; rows: (string | number)[][] } {
+  const wide = sampleTable(long, meta, populations, measures, formulas);
+  const first = 1 + meta + populations.length * measures.length;
   return {
     header: [...long.header.slice(0, 1 + meta), "Population", "Statistic", "Value"],
-    rows: wide.rows.flatMap((r) => populations.flatMap((p, i) => measures.map((m, j) => [...r.slice(0, 1 + meta), p, m, r[1 + meta + i * measures.length + j] ?? ""]))),
+    rows: wide.rows.flatMap((r) => [
+      ...populations.flatMap((p, i) => measures.map((m, j) => [...r.slice(0, 1 + meta), p, m, r[1 + meta + i * measures.length + j] ?? ""])),
+      ...formulas.map((f, k) => [...r.slice(0, 1 + meta), "", f.name, r[first + k] ?? ""]),
+    ]),
   };
 }
 
-export function sampleTable(long: { header: string[]; rows: (string | number)[][] }, meta: number, populations: string[], measures: string[]): { header: string[]; rows: (string | number)[][] } {
+/**
+ * Pivots long statistics rows (Sample, metadata…, Population, measures…) into one row per sample,
+ * with a column for each chosen population and measure; missing values are empty.
+ * Each formula adds a column computed per sample from any "<population> <measure>" of `long`.
+ */
+export function sampleTable(long: { header: string[]; rows: (string | number)[][] }, meta: number, populations: string[], measures: string[], formulas: DerivedParameter[] = []): { header: string[]; rows: (string | number)[][] } {
   const at = (m: string) => long.header.indexOf(m);
   const bySample = new Map<string, { info: (string | number)[]; cells: Map<string, (string | number)[]> }>();
   for (const r of long.rows) {
@@ -396,8 +410,23 @@ export function sampleTable(long: { header: string[]; rows: (string | number)[][
     if (!s) bySample.set(name, (s = { info: r.slice(0, 1 + meta), cells: new Map() }));
     s.cells.set(String(r[1 + meta]), r);
   }
+  const cell = (s: { cells: Map<string, (string | number)[]> }, p: string, m: string) => s.cells.get(p)?.[at(m)] ?? "";
+  // Every population and measure a formula may name, so formulas work whatever columns are shown.
+  const allMeasures = long.header.slice(2 + meta);
+  const names = new Map([...new Set(long.rows.map((r) => String(r[1 + meta] ?? "")))].flatMap((p) => allMeasures.map((m) => [`${p} ${m}`, [p, m] as const])));
+  const exprs = formulas.map((f) => {
+    try {
+      return parseFormula(f.formula, [...names.keys()]);
+    } catch {
+      return undefined; // a formula naming a population or statistic this table lacks gives empty cells
+    }
+  });
   return {
-    header: [...long.header.slice(0, 1 + meta), ...populations.flatMap((p) => measures.map((m) => `${p} ${m}`))],
-    rows: [...bySample.values()].map((s) => [...s.info, ...populations.flatMap((p) => measures.map((m) => s.cells.get(p)?.[at(m)] ?? ""))]),
+    header: [...long.header.slice(0, 1 + meta), ...populations.flatMap((p) => measures.map((m) => `${p} ${m}`)), ...formulas.map((f) => f.name)],
+    rows: [...bySample.values()].map((s) => [
+      ...s.info,
+      ...populations.flatMap((p) => measures.map((m) => cell(s, p, m))),
+      ...exprs.map((e) => (e ? evaluateScalar(e, (n) => { const v = cell(s, ...names.get(n)!); return typeof v === "number" ? v : NaN; }) : NaN)),
+    ]),
   };
 }

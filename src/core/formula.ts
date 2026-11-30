@@ -144,6 +144,24 @@ export function evaluateFormula(e: Expr, names: string[], data: Float32Array[]):
   return out;
 }
 
+/** Evaluates a formula once, reading each named value from `value`; an undefined result (division by zero, a missing value) is NaN. */
+export function evaluateScalar(e: Expr, value: (name: string) => number): number {
+  const walk = (e: Expr): number => {
+    switch (e.kind) {
+      case "num": return e.value;
+      case "param": return value(e.name);
+      case "neg": return -walk(e.arg);
+      case "call": return FNS[e.fn](walk(e.arg));
+      case "bin": {
+        const l = walk(e.left), r = walk(e.right);
+        return e.op === "+" ? l + r : e.op === "-" ? l - r : e.op === "*" ? l * r : l / r;
+      }
+    }
+  };
+  const v = walk(e);
+  return Number.isFinite(v) ? v : NaN;
+}
+
 export function isDerivedParameter(v: unknown): v is DerivedParameter {
   return !!v && typeof v === "object" && typeof (v as DerivedParameter).name === "string" && (v as DerivedParameter).name !== "" &&
     typeof (v as DerivedParameter).formula === "string";
