@@ -1,4 +1,4 @@
-import { fromSpec, type Transform, type TransformSpec } from "./transforms";
+import { scaledColumn, type TransformSpec } from "./transforms";
 
 /** A gate dimension: a parameter name plus the scale its coordinates are expressed in (display units 0..1). */
 export interface Dimension {
@@ -154,10 +154,10 @@ export class GateError extends Error {
   override name = "GateError";
 }
 
-function column(names: string[], data: Float32Array[], dim: Dimension): { values: Float32Array; t: Transform } {
+function column(names: string[], data: Float32Array[], dim: Dimension): Float64Array {
   const i = names.indexOf(dim.param);
   if (i < 0) throw new GateError(`Parameter ${dim.param} is not in the sample`);
-  return { values: data[i]!, t: fromSpec(dim.scale) };
+  return scaledColumn(data[i]!, dim.scale);
 }
 
 /**
@@ -171,23 +171,23 @@ export function applyGate(gate: Gate, names: string[], data: Float32Array[], wit
   const yc = gate.kind === "range" ? undefined : column(names, data, gate.y);
   for (let e = 0; e < n; e++) {
     if (within && !within[e]) continue;
-    const x = xc.t.forward(xc.values[e]!);
+    const x = xc[e]!;
     let hit: boolean;
     switch (gate.kind) {
       case "range":
         hit = x >= gate.min && x < gate.max;
         break;
       case "rectangle": {
-        const y = yc!.t.forward(yc!.values[e]!);
+        const y = yc![e]!;
         // Templates saved by 0.1.0-beta.1 stored open quadrant edges as null; read null as unbounded.
         hit = x >= (gate.xMin ?? -Infinity) && x < (gate.xMax ?? Infinity) && y >= (gate.yMin ?? -Infinity) && y < (gate.yMax ?? Infinity);
         break;
       }
       case "polygon":
-        hit = pointInPolygon(x, yc!.t.forward(yc!.values[e]!), gate.points);
+        hit = pointInPolygon(x, yc![e]!, gate.points);
         break;
       case "ellipse": {
-        const y = yc!.t.forward(yc!.values[e]!);
+        const y = yc![e]!;
         const cos = Math.cos(gate.angle);
         const sin = Math.sin(gate.angle);
         const dx = x - gate.cx;

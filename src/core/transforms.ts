@@ -172,3 +172,37 @@ export function fromSpec(spec: TransformSpec): Transform {
       return hyperlog(spec.T, spec.W, spec.M, spec.A);
   }
 }
+
+// Display units of whole columns, reused by gates and plots so a gate edit or redraw does not re-transform every event.
+// Float64 keeps gate results identical to transforming each event on the spot. Columns are never changed after they
+// are made, so the array itself is the key.
+const SCALED_BUDGET = 256 * 1024 * 1024;
+const scaledCache = new Map<Float32Array, Map<string, Float64Array>>();
+const scaledOrder = new Map<Float64Array, [Float32Array, string]>(); // least recently used first
+let scaledBytes = 0;
+
+/** `values` in display units on `spec`, cached; the least recently used results are dropped beyond `budget` bytes. */
+export function scaledColumn(values: Float32Array, spec: TransformSpec, budget = SCALED_BUDGET): Float64Array {
+  const key = JSON.stringify(spec);
+  let out = scaledCache.get(values)?.get(key);
+  if (out) {
+    scaledOrder.delete(out);
+  } else {
+    const t = fromSpec(spec);
+    out = new Float64Array(values.length);
+    for (let e = 0; e < values.length; e++) out[e] = t.forward(values[e]!);
+    if (!scaledCache.has(values)) scaledCache.set(values, new Map());
+    scaledCache.get(values)!.set(key, out);
+    scaledBytes += out.byteLength;
+  }
+  scaledOrder.set(out, [values, key]);
+  for (const [old, [col, k]] of scaledOrder) {
+    if (scaledBytes <= budget || old === out) break;
+    scaledOrder.delete(old);
+    scaledBytes -= old.byteLength;
+    const byKey = scaledCache.get(col)!;
+    byKey.delete(k);
+    if (!byKey.size) scaledCache.delete(col);
+  }
+  return out;
+}

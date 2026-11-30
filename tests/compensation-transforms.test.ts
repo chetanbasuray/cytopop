@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { CompensationError, compensate, invert, isSpillover, spilloverFor } from "../src/core/compensation";
-import { arcsinh, fromSpec, hyperlog, linear, log, logicle } from "../src/core/transforms";
+import { arcsinh, fromSpec, hyperlog, linear, log, logicle, scaledColumn } from "../src/core/transforms";
 
 test("invert returns the inverse matrix", () => {
   const inv = invert([
@@ -96,4 +96,18 @@ test("hyperlog is odd about its zero point and close to logicle at high values",
 test("hyperlog rejects a missing linear region", () => {
   expect(() => hyperlog(262144, 0, 4.5, 0)).toThrow(RangeError);
   expect(() => hyperlog(262144, 3, 4.5, 0)).toThrow(RangeError);
+});
+
+test("scaledColumn matches forward, reuses results and drops the least recently used beyond its budget", () => {
+  const spec = { kind: "logicle", T: 262144, W: 0.5, M: 4.5, A: 0 } as const;
+  const a = new Float32Array([-100, 0, 50, 1000, 200000]);
+  const b = new Float32Array([1, 2, 3, 4, 5]);
+  const t = fromSpec(spec);
+  const sa = scaledColumn(a, spec);
+  expect([...sa]).toEqual([...a].map((x) => t.forward(x)));
+  expect(scaledColumn(a, spec)).toBe(sa);
+  // Room for one 5-event result: caching b evicts a.
+  const sb = scaledColumn(b, spec, 40);
+  expect(scaledColumn(b, spec, 40)).toBe(sb);
+  expect(scaledColumn(a, spec, 40)).not.toBe(sa);
 });
