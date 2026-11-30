@@ -42,6 +42,7 @@ export interface Template {
   overrides?: Record<string, Record<string, Gate>>; // sample file name to population id to that sample's own gate
   keywordEdits?: Record<string, Record<string, string>>; // sample file name to FCS keyword to the value that replaces or adds to the file's
   normalisation?: Normalisation; // reference samples per group, aligned by quantile mapping
+  formulaColumns?: DerivedParameter[]; // sample table columns computed from other statistics
 }
 
 /** Gating applied by itself when every newly opened file's name matches `pattern`. */
@@ -90,6 +91,7 @@ export function isTemplate(t: unknown): t is Template {
     ((t as Template).annotations === undefined || isAnnotations((t as Template).annotations)) &&
     ((t as Template).overrides === undefined || isOverrides((t as Template).overrides)) &&
     ((t as Template).normalisation === undefined || isNormalisation((t as Template).normalisation)) &&
+    ((t as Template).formulaColumns === undefined || (Array.isArray((t as Template).formulaColumns) && (t as Template).formulaColumns!.every(isDerivedParameter))) &&
     ((t as Template).keywordEdits === undefined || (isObject((t as Template).keywordEdits) && Object.values((t as Template).keywordEdits!).every(isStrings)));
 }
 

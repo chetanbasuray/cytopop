@@ -8,7 +8,7 @@ import { fromSpec } from "../core/transforms";
 import { batchDensities, displayQuantiles, METHOD, type ChannelMap } from "../core/normalise";
 import { readWsp } from "../core/wsp";
 import { writeWsp } from "../core/wsp-write";
-import { channelStats, count as eventsIn, DEFAULT_STATS, EMPTY_STATS, compareCounts, evaluate, pathOf, populationStats, splitKeys, STATS, statValues, toCsv, volumeMicrolitres, withOverrides, type ChannelStatKey, type Population, type StatKey } from "../core/populations";
+import { channelStats, count as eventsIn, DEFAULT_STATS, EMPTY_STATS, compareCounts, evaluate, pathOf, populationStats, splitKeys, STATS, statLabel, statValues, toCsv, volumeMicrolitres, withOverrides, type ChannelStatKey, type Population, type StatKey } from "../core/populations";
 import type { TransformSpec } from "../core/transforms";
 import {
   baseColumns, columns, DEMO_NAME, defaultScale, descendants, download, paramLabel, HIST, isTemplate, newId, retarget,
@@ -55,6 +55,7 @@ import { TopBar } from "./TopBar";
 
 const STORE_KEY = "cytopop.template.v1";
 const STATS_KEY = "cytopop.stats.v1";
+const PERCENTILE_KEY = "cytopop.percentile.v1";
 const RULES_KEY = "cytopop.rules.v1";
 const VERSIONS_KEY = "cytopop.versions.v1";
 
@@ -88,6 +89,15 @@ function loadStatKeys(): StatKey[] {
   }
 }
 
+function loadPercentile(): number {
+  try {
+    const p = Number(localStorage.getItem(PERCENTILE_KEY) ?? 50);
+    return p >= 0 && p <= 100 ? p : 50;
+  } catch {
+    return 50;
+  }
+}
+
 function loadStored(): Template | undefined {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -113,6 +123,7 @@ interface Gating {
   overrides: Record<string, Record<string, Gate>>;
   keywordEdits: Record<string, Record<string, string>>;
   normalisation: Normalisation | undefined;
+  formulaColumns: DerivedParameter[];
 }
 
 export function App() {
@@ -136,6 +147,8 @@ export function App() {
   const [overlayKeys, setOverlayKeys] = useState<string[]>([]);
   const [statRaw, setStatChannels] = useState<string[]>([]);
   const [statKeys, setStatKeys] = useState<StatKey[]>(loadStatKeys);
+  const [percentile, setPercentile] = useState(loadPercentile);
+  const [formulaColumns, setFormulaColumns] = useState<DerivedParameter[]>(stored?.formulaColumns ?? []);
   const [negative, setNegative] = useState("none");
   const [derived, setDerived] = useState<DerivedParameter[]>(stored?.derived ?? []);
   const [deriving, setDeriving] = useState(false);
@@ -294,11 +307,11 @@ export function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}) } satisfies Template));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}), ...(formulaColumns.length ? { formulaColumns } : {}) } satisfies Template));
     } catch {
       /* per-viewer convenience only */
     }
-  }, [populations, scales, editedSpill, derived, groups, keywordCols, annotations, overrides, keywordEdits, normalisation]);
+  }, [populations, scales, editedSpill, derived, groups, keywordCols, annotations, overrides, keywordEdits, normalisation, formulaColumns]);
 
   useEffect(() => {
     try {
@@ -319,10 +332,11 @@ export function App() {
   useEffect(() => {
     try {
       localStorage.setItem(STATS_KEY, JSON.stringify(statKeys));
+      localStorage.setItem(PERCENTILE_KEY, String(percentile));
     } catch {
       /* per-viewer convenience only */
     }
-  }, [statKeys]);
+  }, [statKeys, percentile]);
 
   const cols = sample ? columns(sample, useComp, editedSpill, derived) : undefined;
   const evaluated = useMemo(() => {
@@ -554,7 +568,7 @@ export function App() {
   // ---------- templates and export ----------
   const saveTemplate = () =>
     download("cytopop-workspace.json", JSON.stringify({
-      populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}), samples: samples.map((s) => s.name),
+      populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}), ...(formulaColumns.length ? { formulaColumns } : {}), samples: samples.map((s) => s.name),
     } satisfies Template, null, 2), "application/json");
 
   const saveWsp = () => {
@@ -586,7 +600,7 @@ export function App() {
     }
   };
 
-  const current = (): Gating => ({ populations: rawPopulations, scales, spillover: editedSpill, derived, useComp, groups, keywordCols, annotations, overrides, keywordEdits, normalisation });
+  const current = (): Gating => ({ populations: rawPopulations, scales, spillover: editedSpill, derived, useComp, groups, keywordCols, annotations, overrides, keywordEdits, normalisation, formulaColumns });
   const restore = (g: Gating) => {
     setScales(g.scales);
     setEditedSpill(g.spillover);
@@ -598,6 +612,7 @@ export function App() {
     setOverrides(g.overrides);
     setKeywordEdits(g.keywordEdits);
     setNormalisation(g.normalisation);
+    setFormulaColumns(g.formulaColumns);
     setParent(null);
   };
   const undoAll = () => {
@@ -687,6 +702,7 @@ export function App() {
     overrides: t.overrides ?? {}, // a gating template carries only the shared gates
     ...(t.keywordEdits ? { keywordEdits: t.keywordEdits } : {}),
     ...(t.normalisation ? { normalisation: t.normalisation } : {}),
+    ...(t.formulaColumns ? { formulaColumns: t.formulaColumns } : {}),
   });
 
   // Files opened together are gated with the one rule they all match, or the user is told why not.
@@ -733,7 +749,7 @@ export function App() {
       if (!col) return NaN;
       try {
         const mask = populationId !== "all" ? evaluate(popsFor(s), s.names, data, s.file.parameters.map((q) => q.range)).get(populationId) : undefined;
-        return channelStats(col, mask)[stat];
+        return channelStats(col, mask, percentile)[stat];
       } catch {
         return NaN;
       }
@@ -819,7 +835,7 @@ export function App() {
       const neg = negMask ? cols.map((col) => (col ? channelStats(col, negMask) : EMPTY_STATS)) : undefined;
       const volumeUl = volumeMicrolitres(keywordsOf(s));
       const values = (count: number, percentGrandparent: number, mask?: Uint8Array) =>
-        statValues(statKeys, { cols, mask, count, percentGrandparent, volumeUl, negative: neg });
+        statValues(statKeys, { cols, mask, count, percentGrandparent, volumeUl, negative: neg, percentile });
       rows.push([s.name, ...groupCol(s), "All events", s.file.eventCount, 100, 100, ...values(s.file.eventCount, NaN)]);
       for (const p of populationStats(popsFor(s), masks, s.file.eventCount)) {
         rows.push([s.name, ...groupCol(s), p.path, p.count, p.percentParent, p.percentTotal, ...values(p.count, p.percentGrandparent, masks.get(p.id))]);
@@ -827,8 +843,8 @@ export function App() {
     }
     const header = [
       "Sample", ...metaHeader, "Population", "Count", "% parent", "% total",
-      ...split.population.map((k) => STATS.find((st) => st.key === k)!.label),
-      ...statChannels.flatMap((ch) => split.channel.map((k) => `${STATS.find((st) => st.key === k)!.label} ${ch}`)),
+      ...split.population.map((k) => statLabel(k)),
+      ...statChannels.flatMap((ch) => split.channel.map((k) => `${statLabel(k, percentile)} ${ch}`)),
     ];
     return { header, rows };
   };
@@ -1014,6 +1030,8 @@ export function App() {
             onChannels={setStatChannels}
             statKeys={statKeys}
             onStatKeys={setStatKeys}
+            percentile={percentile}
+            onPercentile={setPercentile}
             negative={negative}
             onNegative={setNegative}
             volumeUl={sample && volumeMicrolitres(keywordsOf(sample))}
@@ -1190,7 +1208,7 @@ export function App() {
         onApply={(n) => { setNormalisation(n); setNormalising(false); }}
         onClose={() => setNormalising(false)}
       />
-      <SampleTableDialog open={!!sampleTableData} long={sampleTableData} meta={metaHeader.length} onClose={() => setSampleTableData(null)} />
+      <SampleTableDialog open={!!sampleTableData} long={sampleTableData} meta={metaHeader.length} formulas={formulaColumns} onFormulas={setFormulaColumns} onClose={() => setSampleTableData(null)} />
       <ReportDialog report={importReport} onClose={() => setImportReport(null)} />
       <PreviewDialog preview={effect} onCancel={() => setEffect(null)} />
       <PreviewDialog

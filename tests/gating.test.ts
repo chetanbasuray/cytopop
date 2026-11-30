@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { applyGate, GateError, pointInPolygon, quadrants, type Dimension } from "../src/core/gates";
-import { channelStats, compareCounts, count, sampleTable, tallTable, evaluate, pathOf, populationStats, toCsv, withOverrides, EMPTY_STATS, type Population } from "../src/core/populations";
+import { channelStats, compareCounts, count, sampleTable, statLabel, statValues, tallTable, evaluate, pathOf, populationStats, toCsv, withOverrides, EMPTY_STATS, type Population } from "../src/core/populations";
 
 const lin = { kind: "linear", min: 0, max: 100 } as const;
 const X: Dimension = { param: "X", scale: lin };
@@ -168,4 +168,36 @@ test("tallTable lists one row per sample, population and statistic", () => {
     header: ["Sample", "Group", "Population", "Statistic", "Value"],
     rows: [["a.fcs", "Day 1", "Live", "Count", 60], ["a.fcs", "Day 1", "Live", "% parent", 60], ["b.fcs", "Day 2", "Live", "Count", ""], ["b.fcs", "Day 2", "Live", "% parent", ""]],
   });
+});
+
+test("formula columns compute per sample from any population and statistic, shown or not", () => {
+  const long = {
+    header: ["Sample", "Population", "Count", "% parent"],
+    rows: [
+      ["a.fcs", "T cells", 200, 50],
+      ["a.fcs", "T cells/CD4", 50, 25],
+      ["b.fcs", "T cells", 0, 0],
+      ["b.fcs", "T cells/CD4", 0, 0],
+      ["c.fcs", "Error: Parameter X is not in the sample"],
+    ],
+  };
+  const formulas = [
+    { name: "CD4 % of T cells", formula: "[T cells/CD4 Count] / [T cells Count] * 100" },
+    { name: "Broken", formula: "[B cells Count] * 2" },
+  ];
+  expect(sampleTable(long, 0, ["T cells/CD4"], ["% parent"], formulas)).toEqual({
+    header: ["Sample", "T cells/CD4 % parent", "CD4 % of T cells", "Broken"],
+    rows: [["a.fcs", 25, 25, NaN], ["b.fcs", 0, NaN, NaN], ["c.fcs", "", NaN, NaN]],
+  });
+  const tall = tallTable(long, 0, ["T cells/CD4"], ["% parent"], formulas.slice(0, 1));
+  expect(tall.rows.slice(0, 2)).toEqual([["a.fcs", "T cells/CD4", "% parent", 25], ["a.fcs", "", "CD4 % of T cells", 25]]);
+});
+
+test("the user's percentile is a channel statistic and names its column", () => {
+  const values = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  expect(channelStats(values).pct).toBe(6);
+  expect(channelStats(values, undefined, 90).pct).toBe(10);
+  expect(statValues(["pct", "geoMean"], { cols: [values], count: 11, percentGrandparent: NaN, percentile: 10 })[0]).toBe(2);
+  expect([1, 2, 3, 11, 12, 13, 21, 22, 90, 99.5].map((p) => statLabel("pct", p))).toEqual(["1st pct", "2nd pct", "3rd pct", "11th pct", "12th pct", "13th pct", "21st pct", "22nd pct", "90th pct", "99.5th pct"]);
+  expect(statLabel("median")).toBe("Median");
 });
