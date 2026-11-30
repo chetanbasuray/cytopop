@@ -2,6 +2,7 @@ import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
 import RuleOutlined from "@mui/icons-material/RuleOutlined";
 import IosShareOutlined from "@mui/icons-material/IosShareOutlined";
 import TimelineOutlined from "@mui/icons-material/TimelineOutlined";
+import CompareArrowsOutlined from "@mui/icons-material/CompareArrowsOutlined";
 import AlignVerticalCenterOutlined from "@mui/icons-material/AlignVerticalCenterOutlined";
 import CleaningServicesOutlined from "@mui/icons-material/CleaningServicesOutlined";
 import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
@@ -74,6 +75,7 @@ export function TopBar(props: {
   onCheckSettings: () => void;
   onClean: () => void;
   onTrack: () => void;
+  onCompare: () => void;
   onNormalise: () => void;
   onExportEvents: () => void;
   onDerive: () => void;
@@ -207,6 +209,15 @@ export function TopBar(props: {
           >
             <ListItemIcon><TimelineOutlined fontSize="small" /></ListItemIcon>
             <ListItemText>Track a statistic across runs</ListItemText>
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
+              props.onCompare();
+              setAnchor(null);
+            }}
+          >
+            <ListItemIcon><CompareArrowsOutlined fontSize="small" /></ListItemIcon>
+            <ListItemText>Compare to control</ListItemText>
           </MenuItem>
           <MenuItem
             onClick={() => {

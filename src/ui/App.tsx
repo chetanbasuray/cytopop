@@ -4,7 +4,8 @@ import { demoSample } from "../core/demo";
 import { FcsError, parseFcs, type FcsFile } from "../core/fcs";
 import { percentileOf, splitEdge, withThresholds, type Dimension, type Gate, type Quadrant, type Threshold } from "../core/gates";
 import { linkSibling } from "../core/gate-edit";
-import { fromSpec } from "../core/transforms";
+import { fromSpec, scaledColumn } from "../core/transforms";
+import { probabilityBinning, type BinningResult } from "../core/binning";
 import { batchDensities, displayQuantiles, METHOD, type ChannelMap } from "../core/normalise";
 import { readWsp } from "../core/wsp";
 import { writeWsp } from "../core/wsp-write";
@@ -29,6 +30,7 @@ import { MatrixDialog } from "./MatrixDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { CleaningDialog } from "./CleaningDialog";
 import { TrackingDialog } from "./TrackingDialog";
+import { CompareDialog } from "./CompareDialog";
 import { ExportDialog } from "./ExportDialog";
 import { eventsCsv, eventsFcs, pickedEvents } from "../core/export";
 import { runDate } from "../core/lj";
@@ -143,6 +145,7 @@ export function App() {
   const [checkingSettings, setCheckingSettings] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [tracking, setTracking] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const [exportingEvents, setExportingEvents] = useState(false);
   const [overlayKeys, setOverlayKeys] = useState<string[]>([]);
   const [statRaw, setStatChannels] = useState<string[]>([]);
@@ -754,6 +757,29 @@ export function App() {
         return NaN;
       }
     });
+  // Probability binning of each shown sample against the control, on the channels' display scales.
+  const compareValues = (control: string, populationId: string, channels: string[]): { name: string; result: BinningResult }[] => {
+    const eventsOf = (s: Sample) => {
+      const data = columns(s, useComp, editedSpill, derived);
+      const raw = channels.map((ch) => data[s.names.indexOf(ch)]);
+      if (raw.some((c) => !c)) return undefined;
+      try {
+        const mask = populationId !== "all" ? evaluate(popsFor(s), s.names, data, s.file.parameters.map((q) => q.range)).get(populationId) : undefined;
+        return { cols: raw.map((c, i) => scaledColumn(c!, scaleFor(channels[i]!))), mask };
+      } catch {
+        return undefined;
+      }
+    };
+    const ctrl = shownSamples.find((s) => s.name === control);
+    const others = shownSamples.filter((s) => s !== ctrl);
+    const none: BinningResult = { bins: 0, chi2: NaN, t: NaN, positive: NaN };
+    const base = ctrl && eventsOf(ctrl);
+    if (!base) return others.map((s) => ({ name: s.name, result: none }));
+    const ev = others.map(eventsOf);
+    const scored = probabilityBinning(base, ev.filter((e) => !!e));
+    let k = 0;
+    return others.map((s, i) => ({ name: s.name, result: ev[i] ? scored[k++]! : none }));
+  };
   // Histogram overlays: other samples and populations drawn as extra lines; keys are "sampleId|populationId".
   const overlayOptions = histogram
     ? samples.flatMap((s) => [{ id: "all", path: "All events" }, ...populations.map((p) => ({ id: p.id, path: pathOf(populations, p.id) }))]
@@ -892,6 +918,7 @@ export function App() {
         onCheckSettings={() => setCheckingSettings(true)}
         onClean={() => setCleaning(true)}
         onTrack={() => setTracking(true)}
+        onCompare={() => setComparing(true)}
         onNormalise={() => setNormalising(true)}
         onExportEvents={() => setExportingEvents(true)}
         onDerive={() => setDeriving(true)}
@@ -1121,6 +1148,16 @@ export function App() {
           onExportCsv={(header, rows) => download("cytopop-tracking.csv", toCsv(header, rows), "text/csv")}
           onExportSvg={(svg) => download("cytopop-tracking.svg", svg, "image/svg+xml")}
           onClose={() => setTracking(false)}
+        />
+      )}
+      {comparing && (
+        <CompareDialog
+          samples={shownSamples.map((s) => s.name)}
+          populations={[{ id: "all", path: "All events" }, ...populations.map((p) => ({ id: p.id, path: pathOf(populations, p.id) }))]}
+          channels={(sample?.names ?? []).map((n) => ({ name: n, label: paramLabel(sample!, n) }))}
+          compute={compareValues}
+          onExportCsv={(header, rows) => download("cytopop-compare.csv", toCsv(header, rows), "text/csv")}
+          onClose={() => setComparing(false)}
         />
       )}
       <SettingsDialog
