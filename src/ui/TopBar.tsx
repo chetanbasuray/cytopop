@@ -6,12 +6,13 @@ import {
   AppBar, Box, Button, Chip, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Toolbar, Tooltip, Typography,
 } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { TransformSpec } from "../core/transforms";
 import iconUrl from "./icon.svg";
 import { MenuBar, type MenuEntry, type MenuSpec } from "./MenuBar";
 import { PLOT_STYLES, SCALES, type PlotStyle } from "./plot";
 import { shortcutFor, type Action } from "./shortcuts";
+import { SkinContext, SKINS } from "./theme";
 import { VERSION } from "./version";
 
 type Mode = "light" | "dark";
@@ -94,6 +95,7 @@ export function TopBar(props: {
   onScale: (axis: "x" | "y", kind: Kind) => void;
 }) {
   const { colorScheme, setMode } = useColorScheme();
+  const { skin, setSkin } = useContext(SkinContext);
   const item = (label: string, onClick: (() => void) | undefined, extra: { disabled?: boolean; action?: Action } = {}): MenuEntry =>
     ({ label, onClick: onClick ?? (() => {}), disabled: !onClick || extra.disabled, shortcut: extra.action && shortcutFor(extra.action) });
   const scaleItems = (axis: "x" | "y"): MenuEntry[] => {
@@ -136,6 +138,8 @@ export function TopBar(props: {
       ...scaleItems("y"),
       { header: "Theme" },
       ...MODES.map((m): MenuEntry => ({ label: m.label, checked: colorScheme === m.mode, onClick: () => setMode(m.mode) })),
+      { header: "Skin" },
+      ...SKINS.map((s): MenuEntry => ({ label: s.label, checked: skin === s.id, onClick: () => setSkin(s.id) })),
     ] },
     { label: "Analysis", items: [
       item("Check settings across samples", props.onCheckSettings),
