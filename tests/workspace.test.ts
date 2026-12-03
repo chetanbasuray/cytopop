@@ -33,3 +33,8 @@ test("workspaces may carry keyword edits as file name to keyword to value", () =
   expect(isTemplate({ populations: [], scales: {}, keywordEdits: { "a.fcs": { CONDITION: 1 } } })).toBe(false);
   expect(isTemplate({ populations: [], scales: {}, keywordEdits: [] })).toBe(false);
 });
+
+test("workspaces may carry each population's plot axes and style", () => {
+  expect(isTemplate({ populations: [], scales: {}, views: { all: { x: "FSC-A", y: "SSC-A", style: "dot" } } })).toBe(true);
+  expect(isTemplate({ populations: [], scales: {}, views: { all: { x: "FSC-A", style: "dot" } } })).toBe(false);
+});

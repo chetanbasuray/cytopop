@@ -23,6 +23,8 @@ export function StatsPanel(props: {
   negative: string; // population id used as the stain index negative, or "none"
   onNegative: (id: string) => void;
   volumeUl: number | undefined;
+  parent: string | null;
+  onSelectPopulation: (id: string | null) => void;
 }) {
   const { sample, cols, masks, stats, channels, statKeys, volumeUl, percentile } = props;
   const negative = stats.some((p) => p.id === props.negative) ? props.negative : "none";
@@ -167,7 +169,13 @@ export function StatsPanel(props: {
                 const span = many ? channels.length : 1;
                 const last = { "& td.sub": { borderBottom: 0 } }; // only channel cells; the spanning population cells keep their divider
                 return channels.map((ch, c) => (
-                  <TableRow key={`${r.key}-${ch}`} hover sx={many && c < channels.length - 1 ? last : undefined}>
+                  <TableRow
+                    key={`${r.key}-${ch}`}
+                    hover
+                    selected={(props.parent ?? "all") === r.key}
+                    onClick={() => props.onSelectPopulation(r.key === "all" ? null : r.key)}
+                    sx={{ cursor: "pointer", ...(many && c < channels.length - 1 ? last : {}) }}
+                  >
                     {c === 0 && (
                       <>
                         <TableCell rowSpan={span} sx={{ ...sticky, verticalAlign: "top", "&&": { pl: r.depth * 2 } }}>{r.name}</TableCell>
