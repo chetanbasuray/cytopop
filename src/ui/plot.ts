@@ -1,7 +1,7 @@
 import { binGrid, logLevels, marchingSquares, probabilityLevels, smooth } from "../core/contour";
 import type { Gate } from "../core/gates";
 import { handles } from "../core/gate-edit";
-import { scaledColumn, type Transform } from "../core/transforms";
+import { scaledColumn, type Transform, type TransformSpec } from "../core/transforms";
 
 export const M = { left: 60, right: 14, top: 14, bottom: 46 };
 
@@ -105,6 +105,8 @@ export const PLOT_STYLES: [PlotStyle, string][] = [
   ["density", "Density"], ["dot", "Dots"], ["contour5", "Contour 5%"], ["contour10", "Contour 10%"],
   ["contour2", "Contour 2%"], ["contourLog", "Contour log"],
 ];
+
+export const SCALES: [TransformSpec["kind"], string][] = [["linear", "Linear"], ["log", "Log"], ["logicle", "Logicle"], ["hyperlog", "Hyperlog"], ["arcsinh", "Arcsinh"]];
 
 /** Plot-area coordinates (0..1, v up) of the events to draw, after the mask and the draw limit. */
 function plotted(xs: Float32Array, ys: Float32Array, xt: Transform, yt: Transform, mask?: Uint8Array) {

@@ -1,31 +1,17 @@
-import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
-import RuleOutlined from "@mui/icons-material/RuleOutlined";
-import IosShareOutlined from "@mui/icons-material/IosShareOutlined";
-import TimelineOutlined from "@mui/icons-material/TimelineOutlined";
-import CompareArrowsOutlined from "@mui/icons-material/CompareArrowsOutlined";
-import ShowChartOutlined from "@mui/icons-material/ShowChartOutlined";
-import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
-import BubbleChartOutlined from "@mui/icons-material/BubbleChartOutlined";
-import AlignVerticalCenterOutlined from "@mui/icons-material/AlignVerticalCenterOutlined";
-import CleaningServicesOutlined from "@mui/icons-material/CleaningServicesOutlined";
-import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
-import FunctionsOutlined from "@mui/icons-material/FunctionsOutlined";
-import GridViewOutlined from "@mui/icons-material/GridViewOutlined";
-import TuneOutlined from "@mui/icons-material/TuneOutlined";
-import TableChartOutlined from "@mui/icons-material/TableChartOutlined";
 import Check from "@mui/icons-material/Check";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
-import FileOpenOutlined from "@mui/icons-material/FileOpenOutlined";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
-import MoreVert from "@mui/icons-material/MoreVert";
-import SaveOutlined from "@mui/icons-material/SaveOutlined";
 import {
   AppBar, Box, Button, Chip, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Toolbar, Tooltip, Typography,
 } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
 import { useRef, useState } from "react";
+import type { TransformSpec } from "../core/transforms";
 import iconUrl from "./icon.svg";
+import { MenuBar, type MenuEntry, type MenuSpec } from "./MenuBar";
+import { PLOT_STYLES, SCALES, type PlotStyle } from "./plot";
+import { VERSION } from "./version";
 
 type Mode = "light" | "dark";
 // Until someone picks one, the app follows the system setting; MUI saves the pick in localStorage ("mui-mode").
@@ -65,7 +51,12 @@ function ThemeMenu() {
   );
 }
 
+type Kind = TransformSpec["kind"];
+const FEEDBACK = "https://github.com/chetanbasuray/cytopop/issues";
+const SOURCE = "https://github.com/chetanbasuray/cytopop";
+
 export function TopBar(props: {
+  onOpenFiles: () => void;
   onExport: () => void;
   canExport: boolean;
   onSaveTemplate: () => void;
@@ -88,16 +79,90 @@ export function TopBar(props: {
   onGrid: () => void;
   onControls: () => void;
   canGrid: boolean;
+  /** Undefined when there is nothing to undo or redo. */
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onCombine: () => void;
+  /** Removes the selected population; undefined when none is selected. */
+  onRemovePopulation?: () => void;
+  plotStyle: PlotStyle;
+  onPlotStyle: (style: PlotStyle) => void;
+  /** Undefined while no sample is open; y is undefined for a histogram. */
+  scales?: { x: Kind; y?: Kind };
+  onScale: (axis: "x" | "y", kind: Kind) => void;
 }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const templateInput = useRef<HTMLInputElement>(null);
+  const { colorScheme, setMode } = useColorScheme();
+  const item = (label: string, onClick: (() => void) | undefined, extra: { disabled?: boolean } = {}): MenuEntry =>
+    ({ label, onClick: onClick ?? (() => {}), disabled: !onClick || extra.disabled });
+  const scaleItems = (axis: "x" | "y"): MenuEntry[] => {
+    const current = props.scales?.[axis];
+    return SCALES.map(([kind, label]) => ({ label, checked: current === kind, disabled: !current, onClick: () => props.onScale(axis, kind) }));
+  };
+  const histogram = !!props.scales && !props.scales.y;
+  const menus: MenuSpec[] = [
+    { label: "File", items: [
+      item("Open files", props.onOpenFiles),
+      item("Open workspace", () => templateInput.current?.click()),
+      { divider: true },
+      item("Save workspace", props.onSaveTemplate),
+      item("Save as .wsp workspace", props.onSaveWsp),
+      item("Save gating template", props.onSaveGating),
+      item("Gating versions", props.onVersions),
+      { divider: true },
+      item("Export statistics as CSV", props.onExport, { disabled: !props.canExport }),
+      item("Statistics by sample", props.onSampleTable, { disabled: !props.canExport }),
+      item("Export a population's events", props.onExportEvents),
+    ] },
+    { label: "Edit", items: [
+      item("Undo", props.onUndo),
+      item("Redo", props.onRedo),
+      { divider: true },
+      item("Combine populations", props.onCombine),
+      item("Remove selected population", props.onRemovePopulation),
+      { divider: true },
+      item("Template rules", props.onRules),
+      item("Derived parameters", props.onDerive),
+      item("Compensation from controls", props.onControls, { disabled: !props.canGrid }),
+    ] },
+    { label: "View", items: [
+      { header: "Plot" },
+      ...PLOT_STYLES.map(([style, label]): MenuEntry => ({ label, checked: !histogram && props.plotStyle === style, disabled: histogram, onClick: () => props.onPlotStyle(style) })),
+      item("All parameter pairs", props.onGrid, { disabled: !props.canGrid }),
+      { header: "X scale" },
+      ...scaleItems("x"),
+      { header: "Y scale" },
+      ...scaleItems("y"),
+      { header: "Theme" },
+      ...MODES.map((m): MenuEntry => ({ label: m.label, checked: colorScheme === m.mode, onClick: () => setMode(m.mode) })),
+    ] },
+    { label: "Analysis", items: [
+      item("Check settings across samples", props.onCheckSettings),
+      item("Find unstable events", props.onClean),
+      item("Track a statistic across runs", props.onTrack),
+      { divider: true },
+      item("Compare to control", props.onCompare),
+      item("Kinetics over time", props.onKinetics),
+      item("Compare groups", props.onGroupStats),
+      item("Differential abundance", props.onAbundance),
+      item("Normalise batches", props.onNormalise),
+    ] },
+    { label: "Help", items: [
+      item("Send feedback", () => window.open(FEEDBACK, "_blank", "noreferrer")),
+      item("Source code", () => window.open(SOURCE, "_blank", "noreferrer")),
+      { divider: true },
+      { header: `CytoPop ${VERSION}` },
+    ] },
+  ];
   return (
     <AppBar position="static" sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
       <Toolbar sx={{ gap: 1, minHeight: { xs: 56, sm: 64 } }}>
         <Box component="img" src={iconUrl} alt="" sx={{ width: 28, height: 28, display: "block" }} />
         <Typography variant="h1" component="h1">CytoPop</Typography>
-        <Chip label="Beta" size="small" variant="outlined" sx={{ height: 20, fontSize: 11, color: "text.secondary" }} />
-        <Box sx={{ flex: 1 }} />
+        <Chip label="Beta" size="small" variant="outlined" sx={{ height: 20, fontSize: 11, color: "text.secondary", mr: 1, flexShrink: 0 }} />
+        <Box sx={{ flex: 1, display: "flex", justifyContent: { xs: "flex-end", sm: "flex-start" }, order: { xs: 3, sm: 0 } }}>
+          <MenuBar menus={menus} />
+        </Box>
         <Button
           variant="outlined"
           startIcon={<DownloadOutlined />}
@@ -108,198 +173,6 @@ export function TopBar(props: {
           Export CSV
         </Button>
         <ThemeMenu />
-        <Tooltip title="More">
-          <IconButton aria-label="More actions" onClick={(e) => setAnchor(e.currentTarget)}>
-            <MoreVert />
-          </IconButton>
-        </Tooltip>
-        <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-          <MenuItem
-            sx={{ display: { sm: "none" } }}
-            disabled={!props.canExport}
-            onClick={() => {
-              props.onExport();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><DownloadOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Export statistics as CSV</ListItemText>
-          </MenuItem>
-          <MenuItem
-            disabled={!props.canExport}
-            onClick={() => {
-              props.onSampleTable();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><TableChartOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Statistics by sample</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onSaveTemplate();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><SaveOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Save workspace</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onVersions();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><HistoryOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Gating versions</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onRules();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><RuleOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Template rules</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onSaveWsp();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><SaveOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Save as .wsp workspace</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onSaveGating();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><SaveOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Save gating template</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              templateInput.current?.click();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><FileOpenOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Open workspace</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onCheckSettings();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><FactCheckOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Check settings across samples</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onClean();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><CleaningServicesOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Find unstable events</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onTrack();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><TimelineOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Track a statistic across runs</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onCompare();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><CompareArrowsOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Compare to control</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onKinetics();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><ShowChartOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Kinetics over time</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onGroupStats();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><BarChartOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Compare groups</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onAbundance();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><BubbleChartOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Differential abundance</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onNormalise();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><AlignVerticalCenterOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Normalise batches</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onExportEvents();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><IosShareOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Export a population's events</ListItemText>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              props.onDerive();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><FunctionsOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Derived parameters</ListItemText>
-          </MenuItem>
-          <MenuItem
-            disabled={!props.canGrid}
-            onClick={() => {
-              props.onGrid();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><GridViewOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>All parameter pairs</ListItemText>
-          </MenuItem>
-          <MenuItem
-            disabled={!props.canGrid}
-            onClick={() => {
-              props.onControls();
-              setAnchor(null);
-            }}
-          >
-            <ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>
-            <ListItemText>Compensation from controls</ListItemText>
-          </MenuItem>
-        </Menu>
         <input
           ref={templateInput}
           type="file"
