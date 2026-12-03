@@ -89,6 +89,8 @@ export function TopBar(props: {
   /** Removes the selected population; undefined when none is selected. */
   onRemovePopulation?: () => void;
   plotStyle: PlotStyle;
+  mono: boolean;
+  onMono: (on: boolean) => void;
   onPlotStyle: (style: PlotStyle) => void;
   /** Undefined while no sample is open; y is undefined for a histogram. */
   scales?: { x: Kind; y?: Kind };
@@ -132,6 +134,9 @@ export function TopBar(props: {
       { header: "Plot" },
       ...PLOT_STYLES.map(([style, label]): MenuEntry => ({ label, shortcut: shortcutFor(`style:${style}`), checked: !histogram && props.plotStyle === style, disabled: histogram, onClick: () => props.onPlotStyle(style) })),
       item("All parameter pairs", props.onGrid, { disabled: !props.canGrid }),
+      { header: "Plot colours" },
+      { label: "Colour", checked: !props.mono, onClick: () => props.onMono(false) },
+      { label: "Black and white", checked: props.mono, onClick: () => props.onMono(true) },
       { header: "X scale" },
       ...scaleItems("x"),
       { header: "Y scale" },

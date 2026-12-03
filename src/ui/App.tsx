@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Snackbar } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PLOT_STYLES, type PlotStyle } from "./plot";
+import { PLOT_STYLES, setMono, type PlotStyle } from "./plot";
 import { demoSample } from "../core/demo";
 import { FcsError, parseFcs, type FcsFile } from "../core/fcs";
 import { percentileOf, splitEdge, withThresholds, type Dimension, type Gate, type Quadrant, type Threshold } from "../core/gates";
@@ -147,6 +147,22 @@ export function App() {
   const [yRaw, setY] = useState("");
   const [views, setViews] = useState<Record<string, PlotView>>(stored?.views ?? {});
   const [tool, setTool] = useState<Tool>("none");
+  const [mono, setMonoPlots] = useState(() => {
+    try {
+      return localStorage.getItem("cytopop-plot-ink") === "mono";
+    } catch {
+      return false;
+    }
+  });
+  setMono(mono); // the canvas drawing reads this flag; set during render so children draw with it
+  const changeMono = (on: boolean) => {
+    setMonoPlots(on);
+    try {
+      localStorage.setItem("cytopop-plot-ink", on ? "mono" : "colour");
+    } catch {
+      /* the choice still applies for this session */
+    }
+  };
   const [plotStyle, setPlotStyle] = useState<PlotStyle>(() => {
     try {
       const v = localStorage.getItem("cytopop-plot-style");
@@ -1020,6 +1036,8 @@ export function App() {
         }}
       />
       <TopBar
+        mono={mono}
+        onMono={changeMono}
         onOpenFiles={() => fileInput.current?.click()}
         onOpenWorkspace={() => workspaceInput.current?.click()}
         onShortcuts={() => setShortcutsOpen(true)}
@@ -1138,6 +1156,7 @@ export function App() {
         </Box>
         <Box sx={{ gridArea: "plot", minWidth: 0 }}>
           <PlotPanel
+            mono={mono}
             sample={sample}
             cols={cols}
             masks={evaluated.masks}

@@ -20,16 +20,28 @@ export function frame(canvas: HTMLCanvasElement, size: number): Frame {
   const ctx = canvas.getContext("2d")!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, css, css);
+  if (mono) {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, css, css);
+  }
   return { ctx, w: css - M.left - M.right, h: css - M.top - M.bottom };
 }
 
-const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// Black and white plots for print: black ink on white, whatever the screen theme.
+let mono = false;
+export const setMono = (on: boolean) => { mono = on; };
+const MONO: Record<string, string> = {
+  "--mui-palette-background-paper": "#fff", "--mui-palette-text-secondary": "#333", "--mui-palette-divider": "#bbb",
+};
+const css = (name: string) => mono ? MONO[name] ?? "#000" : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // Perceptually ordered ramp (dark blue to yellow), interpolated.
 const RAMP = [
   [48, 18, 59], [50, 101, 234], [27, 207, 212], [97, 252, 108], [210, 233, 53], [254, 155, 45], [217, 56, 6],
 ];
 function ramp(t: number): [number, number, number] {
+  // Light grey for single events down to black, so sparse regions still show on white paper.
+  if (mono) { const g = 210 * (1 - Math.min(Math.max(t, 0), 1)); return [g, g, g]; }
   const x = Math.min(Math.max(t, 0), 1) * (RAMP.length - 1);
   const i = Math.min(Math.floor(x), RAMP.length - 2);
   const f = x - i;
@@ -217,6 +229,12 @@ export function drawHistogram(f: Frame, xs: Float32Array, xt: Transform, mask?: 
 
 /** Okabe-Ito colours that read on both light and dark backgrounds (black and the darkest blue left out). */
 export const OVERLAY_COLOURS = ["#E69F00", "#56B4E9", "#009E73", "#CC79A7", "#D55E00", "#999999"];
+// In black and white, layers differ by dash pattern instead of colour.
+const OVERLAY_DASHES = [[], [6, 3], [2, 2], [8, 3, 2, 3], [1, 3], [12, 4]];
+function overlayStroke(ctx: CanvasRenderingContext2D, k: number): void {
+  ctx.strokeStyle = mono ? "#000" : OVERLAY_COLOURS[k % OVERLAY_COLOURS.length]!;
+  ctx.setLineDash(mono ? OVERLAY_DASHES[k % OVERLAY_DASHES.length]! : []);
+}
 
 export interface OverlayLayer {
   label: string;
@@ -244,7 +262,7 @@ export function drawOverlay(f: Frame, layers: OverlayLayer[], xt: Transform, nor
   ctx.lineWidth = 1.5;
   all.forEach((bins, k) => {
     const max = normalise ? peak(bins) : shared;
-    ctx.strokeStyle = OVERLAY_COLOURS[k % OVERLAY_COLOURS.length]!;
+    overlayStroke(ctx, k);
     ctx.beginPath();
     bins.forEach((c, i) => {
       const x = M.left + ((i + 0.5) / B) * f.w, y = M.top + f.h - (c / max) * f.h * 0.95;
@@ -265,7 +283,7 @@ export function drawOverlay(f: Frame, layers: OverlayLayer[], xt: Transform, nor
     const y = M.top + 14 + k * 16, x = M.left + f.w - 8;
     ctx.fillStyle = css("--mui-palette-text-primary");
     ctx.fillText(l.label, x - 22, y + 4);
-    ctx.strokeStyle = OVERLAY_COLOURS[k % OVERLAY_COLOURS.length]!;
+    overlayStroke(ctx, k);
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(x - 16, y);
@@ -273,6 +291,7 @@ export function drawOverlay(f: Frame, layers: OverlayLayer[], xt: Transform, nor
     ctx.stroke();
   });
   ctx.lineWidth = 1;
+  ctx.setLineDash([]);
 }
 
 const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
