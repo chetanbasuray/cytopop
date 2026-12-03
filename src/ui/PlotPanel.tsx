@@ -13,7 +13,8 @@ import {
   Alert, Box, Button, Checkbox, IconButton, FormControlLabel, MenuItem, Paper, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { SkinContext } from "./theme";
 import { divider, hingedQuadrants, histogramDivider, quadrants, type Arm, type Dimension, type Gate, type Quadrant } from "../core/gates";
 import type { Population, PopulationStats } from "../core/populations";
 import { fromSpec, type TransformSpec } from "../core/transforms";
@@ -105,6 +106,7 @@ export function PlotPanel(props: {
   const draft = useRef<Draft>({ points: [] });
   const { mode, systemMode } = useColorScheme();
   const scheme = mode === "system" ? systemMode : mode;
+  const { skin } = useContext(SkinContext); // plot chrome reads the skin's CSS variables when drawing
   const histogram = yDim === null;
 
   const [selected, setSelected] = useState<string | null>(null);
@@ -226,7 +228,7 @@ export function PlotPanel(props: {
 
   useEffect(() => {
     draw();
-  }, [draw, scheme]);
+  }, [draw, scheme, skin]);
 
   useEffect(() => {
     draft.current = { points: [] };
