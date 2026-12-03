@@ -32,6 +32,7 @@ import { CleaningDialog } from "./CleaningDialog";
 import { TrackingDialog } from "./TrackingDialog";
 import { CompareDialog } from "./CompareDialog";
 import { KineticsDialog } from "./KineticsDialog";
+import { AbundanceDialog } from "./AbundanceDialog";
 import { GroupStatsDialog } from "./GroupStatsDialog";
 import { ExportDialog } from "./ExportDialog";
 import { eventsCsv, eventsFcs, pickedEvents } from "../core/export";
@@ -151,6 +152,7 @@ export function App() {
   const [comparing, setComparing] = useState(false);
   const [kineticsOpen, setKineticsOpen] = useState(false);
   const [groupTable, setGroupTable] = useState<{ header: string[]; rows: (string | number)[][] } | null>(null);
+  const [abundance, setAbundance] = useState<{ header: string[]; rows: (string | number)[][] } | null>(null);
   const [exportingEvents, setExportingEvents] = useState(false);
   const [overlayKeys, setOverlayKeys] = useState<string[]>([]);
   const [statRaw, setStatChannels] = useState<string[]>([]);
@@ -968,6 +970,7 @@ export function App() {
         onCompare={() => setComparing(true)}
         onKinetics={() => setKineticsOpen(true)}
         onGroupStats={() => setGroupTable(statTable(samples.filter((s) => groups[s.name])))}
+        onAbundance={() => setAbundance(statTable(samples.filter((s) => groups[s.name])))}
         onNormalise={() => setNormalising(true)}
         onExportEvents={() => setExportingEvents(true)}
         onDerive={() => setDeriving(true)}
@@ -1207,6 +1210,15 @@ export function App() {
           onExportSvg={(svg) => download("cytopop-group-comparison.svg", svg, "image/svg+xml")}
           onExportPng={(png) => download("cytopop-group-comparison.png", png, "image/png")}
           onClose={() => setGroupTable(null)}
+        />
+      )}
+      {abundance && (
+        <AbundanceDialog
+          table={abundance}
+          groupOf={groups}
+          onExportCsv={(file, header, rows) => download(file, toCsv(header, rows), "text/csv")}
+          onExportSvg={(svg) => download("cytopop-differential-abundance.svg", svg, "image/svg+xml")}
+          onClose={() => setAbundance(null)}
         />
       )}
       {kineticsOpen && (
