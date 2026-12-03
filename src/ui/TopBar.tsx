@@ -6,11 +6,12 @@ import {
   AppBar, Box, Button, Chip, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Toolbar, Tooltip, Typography,
 } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { TransformSpec } from "../core/transforms";
 import iconUrl from "./icon.svg";
 import { MenuBar, type MenuEntry, type MenuSpec } from "./MenuBar";
 import { PLOT_STYLES, SCALES, type PlotStyle } from "./plot";
+import { shortcutFor, type Action } from "./shortcuts";
 import { VERSION } from "./version";
 
 type Mode = "light" | "dark";
@@ -63,7 +64,8 @@ export function TopBar(props: {
   onSaveWsp: () => void;
   onSaveGating: () => void;
   onSampleTable: () => void;
-  onLoadTemplate: (file: File) => void;
+  onOpenWorkspace: () => void;
+  onShortcuts: () => void;
   onRules: () => void;
   onVersions: () => void;
   onCheckSettings: () => void;
@@ -91,10 +93,9 @@ export function TopBar(props: {
   scales?: { x: Kind; y?: Kind };
   onScale: (axis: "x" | "y", kind: Kind) => void;
 }) {
-  const templateInput = useRef<HTMLInputElement>(null);
   const { colorScheme, setMode } = useColorScheme();
-  const item = (label: string, onClick: (() => void) | undefined, extra: { disabled?: boolean } = {}): MenuEntry =>
-    ({ label, onClick: onClick ?? (() => {}), disabled: !onClick || extra.disabled });
+  const item = (label: string, onClick: (() => void) | undefined, extra: { disabled?: boolean; action?: Action } = {}): MenuEntry =>
+    ({ label, onClick: onClick ?? (() => {}), disabled: !onClick || extra.disabled, shortcut: extra.action && shortcutFor(extra.action) });
   const scaleItems = (axis: "x" | "y"): MenuEntry[] => {
     const current = props.scales?.[axis];
     return SCALES.map(([kind, label]) => ({ label, checked: current === kind, disabled: !current, onClick: () => props.onScale(axis, kind) }));
@@ -102,10 +103,10 @@ export function TopBar(props: {
   const histogram = !!props.scales && !props.scales.y;
   const menus: MenuSpec[] = [
     { label: "File", items: [
-      item("Open files", props.onOpenFiles),
-      item("Open workspace", () => templateInput.current?.click()),
+      item("Open files", props.onOpenFiles, { action: "open" }),
+      item("Open workspace", props.onOpenWorkspace, { action: "openWorkspace" }),
       { divider: true },
-      item("Save workspace", props.onSaveTemplate),
+      item("Save workspace", props.onSaveTemplate, { action: "save" }),
       item("Save as .wsp workspace", props.onSaveWsp),
       item("Save gating template", props.onSaveGating),
       item("Gating versions", props.onVersions),
@@ -115,8 +116,8 @@ export function TopBar(props: {
       item("Export a population's events", props.onExportEvents),
     ] },
     { label: "Edit", items: [
-      item("Undo", props.onUndo),
-      item("Redo", props.onRedo),
+      item("Undo", props.onUndo, { action: "undo" }),
+      item("Redo", props.onRedo, { action: "redo" }),
       { divider: true },
       item("Combine populations", props.onCombine),
       item("Remove selected population", props.onRemovePopulation),
@@ -127,7 +128,7 @@ export function TopBar(props: {
     ] },
     { label: "View", items: [
       { header: "Plot" },
-      ...PLOT_STYLES.map(([style, label]): MenuEntry => ({ label, checked: !histogram && props.plotStyle === style, disabled: histogram, onClick: () => props.onPlotStyle(style) })),
+      ...PLOT_STYLES.map(([style, label]): MenuEntry => ({ label, shortcut: shortcutFor(`style:${style}`), checked: !histogram && props.plotStyle === style, disabled: histogram, onClick: () => props.onPlotStyle(style) })),
       item("All parameter pairs", props.onGrid, { disabled: !props.canGrid }),
       { header: "X scale" },
       ...scaleItems("x"),
@@ -148,6 +149,7 @@ export function TopBar(props: {
       item("Normalise batches", props.onNormalise),
     ] },
     { label: "Help", items: [
+      item("Keyboard shortcuts", props.onShortcuts, { action: "help" }),
       item("Send feedback", () => window.open(FEEDBACK, "_blank", "noreferrer")),
       item("Source code", () => window.open(SOURCE, "_blank", "noreferrer")),
       { divider: true },
@@ -173,18 +175,6 @@ export function TopBar(props: {
           Export CSV
         </Button>
         <ThemeMenu />
-        <input
-          ref={templateInput}
-          type="file"
-          accept=".json,.wsp"
-          hidden
-          onChange={(e) => {
-            const input = e.currentTarget;
-            const file = input.files?.[0];
-            if (file) props.onLoadTemplate(file);
-            input.value = "";
-          }}
-        />
       </Toolbar>
     </AppBar>
   );
