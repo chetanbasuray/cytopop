@@ -32,6 +32,7 @@ import { CleaningDialog } from "./CleaningDialog";
 import { TrackingDialog } from "./TrackingDialog";
 import { CompareDialog } from "./CompareDialog";
 import { KineticsDialog } from "./KineticsDialog";
+import { GroupStatsDialog } from "./GroupStatsDialog";
 import { ExportDialog } from "./ExportDialog";
 import { eventsCsv, eventsFcs, pickedEvents } from "../core/export";
 import { runDate } from "../core/lj";
@@ -149,6 +150,7 @@ export function App() {
   const [tracking, setTracking] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [kineticsOpen, setKineticsOpen] = useState(false);
+  const [groupTable, setGroupTable] = useState<{ header: string[]; rows: (string | number)[][] } | null>(null);
   const [exportingEvents, setExportingEvents] = useState(false);
   const [overlayKeys, setOverlayKeys] = useState<string[]>([]);
   const [statRaw, setStatChannels] = useState<string[]>([]);
@@ -889,10 +891,10 @@ export function App() {
       settingRows.map((r) => [r.parameter ?? "Sample", r.setting, ...r.values.map((v) => (v === undefined ? "" : r.setting === "Spillover matrix" ? "present" : v))])), "text/csv");
 
   /** Long statistics rows for the shown samples: Sample, metadata, Population, Count, % parent, % total, statistics. */
-  const statTable = () => {
+  const statTable = (list = shownSamples) => {
     const rows: (string | number)[][] = [];
     const split = splitKeys(statKeys);
-    for (const s of shownSamples) {
+    for (const s of list) {
       const data = columns(s, useComp, editedSpill, derived);
       let masks: Map<string, Uint8Array>;
       try {
@@ -965,6 +967,7 @@ export function App() {
         onTrack={() => setTracking(true)}
         onCompare={() => setComparing(true)}
         onKinetics={() => setKineticsOpen(true)}
+        onGroupStats={() => setGroupTable(statTable(samples.filter((s) => groups[s.name])))}
         onNormalise={() => setNormalising(true)}
         onExportEvents={() => setExportingEvents(true)}
         onDerive={() => setDeriving(true)}
@@ -1194,6 +1197,16 @@ export function App() {
           onExportCsv={(header, rows) => download("cytopop-tracking.csv", toCsv(header, rows), "text/csv")}
           onExportSvg={(svg) => download("cytopop-tracking.svg", svg, "image/svg+xml")}
           onClose={() => setTracking(false)}
+        />
+      )}
+      {groupTable && (
+        <GroupStatsDialog
+          table={groupTable}
+          groupOf={groups}
+          onExportCsv={(file, header, rows) => download(file, toCsv(header, rows), "text/csv")}
+          onExportSvg={(svg) => download("cytopop-group-comparison.svg", svg, "image/svg+xml")}
+          onExportPng={(png) => download("cytopop-group-comparison.png", png, "image/png")}
+          onClose={() => setGroupTable(null)}
         />
       )}
       {kineticsOpen && (
