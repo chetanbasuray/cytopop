@@ -64,6 +64,7 @@ export function TopBar(props: {
   onSaveTemplate: () => void;
   onSaveWsp: () => void;
   onSaveGating: () => void;
+  onExportPackage: () => void;
   onSampleTable: () => void;
   onOpenWorkspace: () => void;
   onShortcuts: () => void;
@@ -118,6 +119,7 @@ export function TopBar(props: {
       item("Export statistics as CSV", props.onExport, { disabled: !props.canExport }),
       item("Statistics by sample", props.onSampleTable, { disabled: !props.canExport }),
       item("Export a population's events", props.onExportEvents),
+      item("Export package (statistics, plots, gating)", props.onExportPackage, { disabled: !props.canExport }),
     ] },
     { label: "Edit", items: [
       item("Undo", props.onUndo, { action: "undo" }),

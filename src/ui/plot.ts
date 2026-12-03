@@ -11,20 +11,20 @@ export interface Frame {
   h: number;
 }
 
-export function frame(canvas: HTMLCanvasElement, size: number): Frame {
-  const css = size;
+/** `opaque` paints the plot background, for image files; on screen the panel shows through. */
+export function frame(canvas: HTMLCanvasElement, size: number, opaque = false): Frame {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = css * dpr;
-  canvas.height = css * dpr;
-  canvas.style.width = `${css}px`;
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  canvas.style.width = `${size}px`;
   const ctx = canvas.getContext("2d")!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, css, css);
-  if (mono) {
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, css, css);
+  ctx.clearRect(0, 0, size, size);
+  if (mono || opaque) {
+    ctx.fillStyle = css("--mui-palette-background-paper");
+    ctx.fillRect(0, 0, size, size);
   }
-  return { ctx, w: css - M.left - M.right, h: css - M.top - M.bottom };
+  return { ctx, w: size - M.left - M.right, h: size - M.top - M.bottom };
 }
 
 // Black and white plots for print: black ink on white, whatever the screen theme.
