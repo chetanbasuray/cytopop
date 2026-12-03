@@ -49,6 +49,8 @@ function armAt(k: number, centre: [number, number], p: [number, number], stagger
 const pointsInto = (k: number, a: Arm) => [a.end[1] > a.origin[1], a.end[0] > a.origin[0], a.end[1] < a.origin[1], a.end[0] < a.origin[0]][k]!;
 
 export function PlotPanel(props: {
+  /** Black and white plots; only a redraw trigger, the drawing reads the flag set by setMono. */
+  mono: boolean;
   sample: Sample | undefined;
   cols: Float32Array[] | undefined;
   masks: Map<string, Uint8Array> | undefined;
@@ -228,7 +230,7 @@ export function PlotPanel(props: {
 
   useEffect(() => {
     draw();
-  }, [draw, scheme, skin]);
+  }, [draw, scheme, skin, props.mono]);
 
   useEffect(() => {
     draft.current = { points: [] };
