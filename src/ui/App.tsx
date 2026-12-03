@@ -18,6 +18,8 @@ import {
   rangeScale, withDerived,
   type Normalisation,
 } from "./model";
+import { plotImages } from "./package";
+import { zip, type ZipEntry } from "../core/zip";
 import { Footer } from "./Footer";
 import { spilloverFor, spilloverFromControls, type ControlEvents } from "../core/compensation";
 import type { Spillover } from "../core/fcs";
@@ -580,8 +582,9 @@ export function App() {
   };
 
   /** Saves only the shared gating (no samples, groups, metadata or per-sample adjustments), to reuse on other experiments. */
-  const saveGating = () =>
-    download("cytopop-gating.json", JSON.stringify({ populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}) } satisfies Template, null, 2), "application/json");
+  const gatingJson = () =>
+    JSON.stringify({ populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}) } satisfies Template, null, 2);
+  const saveGating = () => download("cytopop-gating.json", gatingJson(), "application/json");
 
   /** Replaces a population's gate. Quadrants, dividers and hinged quadrants that shared the moved edge or point move with it. */
   const editGate = (id: string, gate: Gate) => {
@@ -997,6 +1000,31 @@ export function App() {
     download("cytopop-statistics.csv", toCsv(header, rows), "text/csv");
   };
 
+  /** One ZIP for a paper or a colleague: statistics for every sample, the gating template, and each sample's gating plots. */
+  const exportPackage = async () => {
+    setToast({ severity: "info", message: `Building the package for ${samples.length} sample${samples.length === 1 ? "" : "s"}` });
+    const text = (s: string) => new TextEncoder().encode(s);
+    const { header, rows } = statTable(samples);
+    const entries: ZipEntry[] = [
+      { name: "statistics.csv", data: text(toCsv(header, rows)) },
+      { name: "gating.json", data: text(gatingJson()) },
+    ];
+    const skipped: string[] = [];
+    for (const s of samples) {
+      const data = columns(s, useComp, editedSpill, derived);
+      try {
+        const masks = evaluate(popsFor(s), s.names, data, s.file.parameters.map((q) => q.range));
+        entries.push(...(await plotImages(s, data, popsFor(s), masks, plotStyle)));
+      } catch {
+        skipped.push(s.name); // gates that do not fit this sample's panel; its error row is in the statistics
+      }
+    }
+    download("cytopop-package.zip", zip(entries), "application/zip");
+    setToast(skipped.length
+      ? { severity: "warning", message: `Package saved without plots for ${skipped.join(", ")}` }
+      : { severity: "info", message: "Package saved" });
+  };
+
   const status = sample && {
     sample: sample.name,
     population: parent ? (populations.find((p) => p.id === parent)?.name ?? "") : "All events",
@@ -1054,6 +1082,7 @@ export function App() {
         onSaveTemplate={saveTemplate}
         onSaveWsp={saveWsp}
         onSaveGating={saveGating}
+        onExportPackage={() => void exportPackage()}
         onSampleTable={() => setSampleTableData(statTable())}
         onRules={() => setEditingRules(true)}
         onVersions={() => setEditingVersions(true)}
