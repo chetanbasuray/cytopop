@@ -59,6 +59,8 @@ import { ControlsDialog, type ControlPick } from "./ControlsDialog";
 import type { DerivedParameter } from "../core/formula";
 import { StatsPanel } from "./StatsPanel";
 import { TopBar } from "./TopBar";
+import { ShortcutsDialog } from "./ShortcutsDialog";
+import { actionFor, ownsKeys } from "./shortcuts";
 
 const STORE_KEY = "cytopop.template.v1";
 const STATS_KEY = "cytopop.stats.v1";
@@ -194,6 +196,7 @@ export function App() {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [combining, setCombining] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [concatenating, setConcatenating] = useState(false);
   const [rules, setRules] = useState<TemplateRule[]>(loadRules);
   const [editingRules, setEditingRules] = useState(false);
@@ -205,6 +208,7 @@ export function App() {
   const moveBase = useRef<Gating | null>(null);
   const [importReport, setImportReport] = useState<{ title: string; summary: string; lines: string[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const workspaceInput = useRef<HTMLInputElement>(null);
   const [sampleTableData, setSampleTableData] = useState<{ header: string[]; rows: (string | number)[][] } | null>(null);
   const [pending, setPending] = useState<{ preview: Preview; next: Gating; done: () => void } | null>(null);
   // The last bulk load, so undo and redo restore everything it replaced, not only the gates.
@@ -312,12 +316,25 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" && e.key.toLowerCase() !== "y") return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return; // keep text undo in fields
+      if (e.repeat || ownsKeys(e.target)) return; // fields keep their own undo and typing
+      const action = actionFor(e);
+      if (!action) return;
       e.preventDefault();
-      if (e.key.toLowerCase() === "y" || e.shiftKey) redoAll();
-      else undoAll();
+      if (action === "open") fileInput.current?.click();
+      else if (action === "openWorkspace") workspaceInput.current?.click();
+      else if (action === "save") saveTemplate();
+      else if (action === "undo") undoAll();
+      else if (action === "redo") redoAll();
+      else if (action === "help") setShortcutsOpen(true);
+      else if (action === "prev" || action === "next") {
+        const i = shownSamples.findIndex((s) => s.id === active);
+        const next = shownSamples[(i + (action === "next" ? 1 : -1) + shownSamples.length) % shownSamples.length];
+        if (next) setActive(next.id);
+      } else if (action.startsWith("tool:")) {
+        const t = action.slice(5) as Tool;
+        // Range gates belong to histograms, the others to scatter plots.
+        if (sample && (t === "none" || (t === "range") === histogram)) setTool(t);
+      } else if (!histogram) changeStyle(action.slice(6) as PlotStyle);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -971,8 +988,22 @@ export function App() {
           if (input.files) void openFiles(input.files).then(() => (input.value = ""));
         }}
       />
+      <input
+        ref={workspaceInput}
+        type="file"
+        accept=".json,.wsp"
+        hidden
+        onChange={(e) => {
+          const input = e.currentTarget;
+          const file = input.files?.[0];
+          if (file) void loadTemplate(file);
+          input.value = "";
+        }}
+      />
       <TopBar
         onOpenFiles={() => fileInput.current?.click()}
+        onOpenWorkspace={() => workspaceInput.current?.click()}
+        onShortcuts={() => setShortcutsOpen(true)}
         onUndo={history.canUndo ? undoAll : undefined}
         onRedo={history.canRedo ? redoAll : undefined}
         onCombine={() => setCombining(true)}
@@ -987,7 +1018,6 @@ export function App() {
         onSaveWsp={saveWsp}
         onSaveGating={saveGating}
         onSampleTable={() => setSampleTableData(statTable())}
-        onLoadTemplate={loadTemplate}
         onRules={() => setEditingRules(true)}
         onVersions={() => setEditingVersions(true)}
         onCheckSettings={() => setCheckingSettings(true)}
@@ -1332,6 +1362,7 @@ export function App() {
           setConcatenating(false);
         }}
       />
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <CombineDialog
         open={combining}
         populations={populations}
