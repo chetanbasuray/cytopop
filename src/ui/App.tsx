@@ -14,7 +14,7 @@ import { channelStats, count as eventsIn, DEFAULT_STATS, EMPTY_STATS, compareCou
 import type { TransformSpec } from "../core/transforms";
 import {
   baseColumns, columns, DEMO_NAME, defaultScale, descendants, download, paramLabel, HIST, isTemplate, newId, retarget,
-  type Annotations, type Sample, type Template, type GatingVersion, type TemplateRule, type Tool,
+  type Annotations, type Sample, type Template, type GatingVersion, type TemplateRule, type Tool, type PlotView,
   rangeScale, withDerived,
   type Normalisation,
 } from "./model";
@@ -145,6 +145,7 @@ export function App() {
   const [parent, setParent] = useState<string | null>(null);
   const [xRaw, setX] = useState("");
   const [yRaw, setY] = useState("");
+  const [views, setViews] = useState<Record<string, PlotView>>(stored?.views ?? {});
   const [tool, setTool] = useState<Tool>("none");
   const [plotStyle, setPlotStyle] = useState<PlotStyle>(() => {
     try {
@@ -309,6 +310,24 @@ export function App() {
   const statChannels = kept.length ? kept : [x];
   const histogram = y === HIST;
 
+  // Each population keeps the axes and plot type it was last shown with.
+  const selectPopulation = (id: string | null) => {
+    const v = views[id ?? "all"];
+    setParent(id);
+    if (!v) return; // a population never shown keeps the current plot
+    setX(v.x);
+    setY(v.y);
+    if (PLOT_STYLES.some(([k]) => k === v.style)) setPlotStyle(v.style as PlotStyle);
+  };
+  useEffect(() => {
+    if (!sample) return;
+    const key = parent ?? "all";
+    setViews((vs) => {
+      const v = vs[key];
+      return v && v.x === x && v.y === y && v.style === plotStyle ? vs : { ...vs, [key]: { x, y, style: plotStyle } };
+    });
+  }, [sample, parent, x, y, plotStyle]);
+
   // Undo can remove the selected population; fall back to All events.
   useEffect(() => {
     if (parent && !populations.some((p) => p.id === parent)) setParent(null);
@@ -351,11 +370,11 @@ export function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}), ...(formulaColumns.length ? { formulaColumns } : {}) } satisfies Template));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}), ...(formulaColumns.length ? { formulaColumns } : {}), ...(Object.keys(views).length ? { views } : {}) } satisfies Template));
     } catch {
       /* per-viewer convenience only */
     }
-  }, [populations, scales, editedSpill, derived, groups, keywordCols, annotations, overrides, keywordEdits, normalisation, formulaColumns]);
+  }, [populations, scales, editedSpill, derived, groups, keywordCols, annotations, overrides, keywordEdits, normalisation, formulaColumns, views]);
 
   useEffect(() => {
     try {
@@ -612,7 +631,7 @@ export function App() {
   // ---------- templates and export ----------
   const saveTemplate = () =>
     download("cytopop-workspace.json", JSON.stringify({
-      populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}), ...(formulaColumns.length ? { formulaColumns } : {}), samples: samples.map((s) => s.name),
+      populations, scales, ...(editedSpill ? { spillover: editedSpill } : {}), ...(derived.length ? { derived } : {}), ...(Object.keys(groups).length ? { groups } : {}), ...(keywordCols.length ? { keywordColumns: keywordCols } : {}), ...(annotations.columns.length ? { annotations } : {}), ...(Object.keys(overrides).length ? { overrides } : {}), ...(Object.keys(keywordEdits).length ? { keywordEdits } : {}), ...(normalisation ? { normalisation } : {}), ...(formulaColumns.length ? { formulaColumns } : {}), ...(Object.keys(views).length ? { views } : {}), samples: samples.map((s) => s.name),
     } satisfies Template, null, 2), "application/json");
 
   const saveWsp = () => {
@@ -772,9 +791,9 @@ export function App() {
       const next = fromTemplate(t);
       // Gates refer to parameter names, so opening the listed files again relinks them.
       const missing = (t.samples ?? []).filter((n) => !samples.some((s) => s.name === n));
-      proposeBulk(`Load ${file.name}?`, next, () => setToast(missing.length
+      proposeBulk(`Load ${file.name}?`, next, () => (t.views && setViews(t.views), setToast(missing.length
         ? { severity: "warning", message: `Loaded ${t.populations.length} populations from ${file.name}. Open these files to relink them: ${missing.join(", ")}` }
-        : { severity: "info", message: `Loaded ${t.populations.length} populations from ${file.name}` }));
+        : { severity: "info", message: `Loaded ${t.populations.length} populations from ${file.name}` })));
     } catch (err) {
       setToast({ severity: "error", message: (err as Error).message });
     }
@@ -1107,7 +1126,7 @@ export function App() {
             stats={stats}
             totalEvents={sample?.file.eventCount}
             parent={parent}
-            onSelectPopulation={setParent}
+            onSelectPopulation={selectPopulation}
             onRemovePopulation={removePopulation}
             adjusted={adjusted}
             onResetAdjustment={(id) => sample && resetAdjustment(sample.name, id)}
@@ -1172,6 +1191,8 @@ export function App() {
             negative={negative}
             onNegative={setNegative}
             volumeUl={sample && volumeMicrolitres(keywordsOf(sample))}
+            parent={parent}
+            onSelectPopulation={selectPopulation}
           />
         </Box>
       </Box>

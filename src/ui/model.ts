@@ -43,6 +43,14 @@ export interface Template {
   keywordEdits?: Record<string, Record<string, string>>; // sample file name to FCS keyword to the value that replaces or adds to the file's
   normalisation?: Normalisation; // reference samples per group, aligned by quantile mapping
   formulaColumns?: DerivedParameter[]; // sample table columns computed from other statistics
+  views?: Record<string, PlotView>; // population id ("all" for every event) to the plot it was last shown with
+}
+
+/** The axes and plot type a population was last shown with. */
+export interface PlotView {
+  x: string;
+  y: string;
+  style: string;
 }
 
 /** Gating applied by itself when every newly opened file's name matches `pattern`. */
@@ -92,8 +100,12 @@ export function isTemplate(t: unknown): t is Template {
     ((t as Template).overrides === undefined || isOverrides((t as Template).overrides)) &&
     ((t as Template).normalisation === undefined || isNormalisation((t as Template).normalisation)) &&
     ((t as Template).formulaColumns === undefined || (Array.isArray((t as Template).formulaColumns) && (t as Template).formulaColumns!.every(isDerivedParameter))) &&
-    ((t as Template).keywordEdits === undefined || (isObject((t as Template).keywordEdits) && Object.values((t as Template).keywordEdits!).every(isStrings)));
+    ((t as Template).keywordEdits === undefined || (isObject((t as Template).keywordEdits) && Object.values((t as Template).keywordEdits!).every(isStrings))) &&
+    ((t as Template).views === undefined || (isObject((t as Template).views) && Object.values((t as Template).views!).every(isPlotView)));
 }
+
+const isPlotView = (v: unknown): v is PlotView =>
+  isObject(v) && typeof v.x === "string" && typeof v.y === "string" && typeof v.style === "string";
 
 /** Sets a sample's parameter names to its file's parameters followed by the derived ones. */
 export function withDerived(s: Sample, derived: DerivedParameter[]): Sample {
