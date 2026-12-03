@@ -4,6 +4,7 @@ import IosShareOutlined from "@mui/icons-material/IosShareOutlined";
 import TimelineOutlined from "@mui/icons-material/TimelineOutlined";
 import CompareArrowsOutlined from "@mui/icons-material/CompareArrowsOutlined";
 import ShowChartOutlined from "@mui/icons-material/ShowChartOutlined";
+import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
 import AlignVerticalCenterOutlined from "@mui/icons-material/AlignVerticalCenterOutlined";
 import CleaningServicesOutlined from "@mui/icons-material/CleaningServicesOutlined";
 import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
@@ -78,6 +79,7 @@ export function TopBar(props: {
   onTrack: () => void;
   onCompare: () => void;
   onKinetics: () => void;
+  onGroupStats: () => void;
   onNormalise: () => void;
   onExportEvents: () => void;
   onDerive: () => void;
@@ -229,6 +231,15 @@ export function TopBar(props: {
           >
             <ListItemIcon><ShowChartOutlined fontSize="small" /></ListItemIcon>
             <ListItemText>Kinetics over time</ListItemText>
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
+              props.onGroupStats();
+              setAnchor(null);
+            }}
+          >
+            <ListItemIcon><BarChartOutlined fontSize="small" /></ListItemIcon>
+            <ListItemText>Compare groups</ListItemText>
           </MenuItem>
           <MenuItem
             onClick={() => {
