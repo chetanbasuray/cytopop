@@ -1,5 +1,6 @@
 import { Alert, Box, Button, Snackbar } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PLOT_STYLES, type PlotStyle } from "./plot";
 import { demoSample } from "../core/demo";
 import { FcsError, parseFcs, type FcsFile } from "../core/fcs";
 import { percentileOf, splitEdge, withThresholds, type Dimension, type Gate, type Quadrant, type Threshold } from "../core/gates";
@@ -143,6 +144,22 @@ export function App() {
   const [xRaw, setX] = useState("");
   const [yRaw, setY] = useState("");
   const [tool, setTool] = useState<Tool>("none");
+  const [plotStyle, setPlotStyle] = useState<PlotStyle>(() => {
+    try {
+      const v = localStorage.getItem("cytopop-plot-style");
+      return PLOT_STYLES.some(([k]) => k === v) ? (v as PlotStyle) : "density";
+    } catch {
+      return "density";
+    }
+  });
+  const changeStyle = (v: PlotStyle) => {
+    setPlotStyle(v);
+    try {
+      localStorage.setItem("cytopop-plot-style", v);
+    } catch {
+      /* per-viewer convenience only */
+    }
+  };
   const [useComp, setUseComp] = useState(true);
   const [editedSpill, setEditedSpill] = useState<Spillover | undefined>(stored?.spillover);
   const [editingMatrix, setEditingMatrix] = useState(false);
@@ -955,6 +972,15 @@ export function App() {
         }}
       />
       <TopBar
+        onOpenFiles={() => fileInput.current?.click()}
+        onUndo={history.canUndo ? undoAll : undefined}
+        onRedo={history.canRedo ? redoAll : undefined}
+        onCombine={() => setCombining(true)}
+        onRemovePopulation={parent ? () => removePopulation(parent) : undefined}
+        plotStyle={plotStyle}
+        onPlotStyle={changeStyle}
+        scales={sample ? { x: scaleFor(x).kind, y: y === HIST ? undefined : scaleFor(y).kind } : undefined}
+        onScale={(axis, kind) => changeScale(axis === "x" ? x : y, kind)}
         onExport={exportCsv}
         canExport={samples.length > 0}
         onSaveTemplate={saveTemplate}
@@ -1086,6 +1112,8 @@ export function App() {
             onScaleSpec={(name, spec) => setScales((s) => ({ ...s, [name]: spec }))}
             scaleDefaults={(name, kind) => retarget(defaultScale(sample, name), kind)}
             onTool={setTool}
+            style={plotStyle}
+            onStyle={changeStyle}
             onCompensation={setUseComp}
             spill={sample ? spilloverFor(sample.names, sample.file.spillover, editedSpill) : undefined}
             onEditMatrix={() => setEditingMatrix(true)}

@@ -22,10 +22,9 @@ import { BoundsDialog } from "./BoundsDialog";
 import type { Spillover } from "../core/fcs";
 import GridOnOutlined from "@mui/icons-material/GridOnOutlined";
 import { descendants, HIST, paramLabel, sameDim, type Sample, type Tool } from "./model";
-import { drawAxes, drawContour, drawDensity, dim, drawDots, drawGate, drawHandles, drawHighlight, drawHistogram, drawOverlay, frame, M, PLOT_STYLES, type Frame, type OverlayLayer, type PlotStyle } from "./plot";
+import { drawAxes, drawContour, drawDensity, dim, drawDots, drawGate, drawHandles, drawHighlight, drawHistogram, drawOverlay, frame, M, PLOT_STYLES, SCALES, type Frame, type OverlayLayer, type PlotStyle } from "./plot";
 import { dragGate, hitHandle, nudge, removeVertex, type Handle, type Point } from "../core/gate-edit";
 
-const SCALES: [TransformSpec["kind"], string][] = [["linear", "Linear"], ["log", "Log"], ["logicle", "Logicle"], ["hyperlog", "Hyperlog"], ["arcsinh", "Arcsinh"]];
 
 const TOOLS: { tool: Tool; label: string; icon: React.ReactNode; hint: string }[] = [
   { tool: "none", label: "Pointer", icon: <NearMeOutlined fontSize="small" />, hint: "" },
@@ -69,6 +68,8 @@ export function PlotPanel(props: {
   onX: (v: string) => void;
   onY: (v: string) => void;
   onScale: (param: string, kind: TransformSpec["kind"]) => void;
+  style: PlotStyle;
+  onStyle: (style: PlotStyle) => void;
   onScaleSpec: (param: string, spec: TransformSpec) => void;
   scaleDefaults: (param: string, kind: TransformSpec["kind"]) => TransformSpec;
   onTool: (t: Tool) => void;
@@ -88,28 +89,14 @@ export function PlotPanel(props: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(520);
-  const [style, setStyle] = useState<PlotStyle>(() => {
-    try {
-      const v = localStorage.getItem("cytopop-plot-style");
-      return PLOT_STYLES.some(([k]) => k === v) ? (v as PlotStyle) : "density";
-    } catch {
-      return "density";
-    }
-  });
+  const style = props.style;
   // Backgating: populations below the one shown can be highlighted in this plot.
   const [highlightPick, setHighlight] = useState("none");
   const [normalise, setNormalise] = useState(true);
   const overlaying = yDim === null && props.overlayLayers.length > 0;
   const below = populations.filter((p) => parent === null || (p.id !== parent && descendants(populations, parent).has(p.id)));
   const highlight = below.some((p) => p.id === highlightPick) ? highlightPick : "none";
-  const changeStyle = (v: PlotStyle) => {
-    setStyle(v);
-    try {
-      localStorage.setItem("cytopop-plot-style", v);
-    } catch {
-      /* per-viewer convenience only */
-    }
-  };
+  const changeStyle = props.onStyle;
   const [polygonPoints, setPolygonPoints] = useState(0); // mirrors draft.points.length for the Finish/Cancel bar
   const [hingeStep, setHingeStep] = useState(0); // clicks placed for hinged quadrants, for the hint
   const hingeShift = useRef(false);
