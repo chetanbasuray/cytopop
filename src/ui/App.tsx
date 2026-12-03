@@ -31,10 +31,12 @@ import { SettingsDialog } from "./SettingsDialog";
 import { CleaningDialog } from "./CleaningDialog";
 import { TrackingDialog } from "./TrackingDialog";
 import { CompareDialog } from "./CompareDialog";
+import { KineticsDialog } from "./KineticsDialog";
 import { ExportDialog } from "./ExportDialog";
 import { eventsCsv, eventsFcs, pickedEvents } from "../core/export";
 import { runDate } from "../core/lj";
-import { cleaned, compareSettings } from "../core/qc";
+import { cleaned, compareSettings, findTime } from "../core/qc";
+import { kinetics, summarise } from "../core/kinetics";
 import { NameDialog, type Naming } from "./NameDialog";
 import { useHistory } from "./history";
 import { forgetFile, keepFile, keptFiles, storageMessage } from "./storage";
@@ -146,6 +148,7 @@ export function App() {
   const [cleaning, setCleaning] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [kineticsOpen, setKineticsOpen] = useState(false);
   const [exportingEvents, setExportingEvents] = useState(false);
   const [overlayKeys, setOverlayKeys] = useState<string[]>([]);
   const [statRaw, setStatChannels] = useState<string[]>([]);
@@ -789,6 +792,39 @@ export function App() {
     };
     return subtractHistograms(of(control), of(sampleName));
   };
+  // Kinetics: a channel statistic of a population in time bins, per sample; samples without a time parameter get no bins.
+  const kineticsValues = (names: string[], populationId: string, channel: string, stat: ChannelStatKey, width: number) =>
+    names.map((name) => {
+      const s = shownSamples.find((q) => q.name === name);
+      const data = s && columns(s, useComp, editedSpill, derived);
+      const ti = s ? findTime(s.names) : -1;
+      const col = s && data![s.names.indexOf(channel)];
+      let series = kinetics([], new Float32Array(0), stat, width);
+      if (s && ti >= 0 && col) {
+        try {
+          const mask = populationId !== "all" ? evaluate(popsFor(s), s.names, data!, s.file.parameters.map((q) => q.range)).get(populationId) : undefined;
+          series = kinetics(data![ti]!, col, stat, width, mask, percentile);
+        } catch {
+          // gating failed for this sample: leave it without bins
+        }
+      }
+      return { name, series, summary: summarise(series) };
+    });
+  // Suggested bin width: a hundredth of the longest acquisition among the shown samples.
+  const timedSamples = shownSamples.filter((s) => findTime(s.names) >= 0);
+  const kineticsWidth = () => {
+    let span = NaN;
+    for (const s of shownSamples) {
+      const ti = findTime(s.names);
+      if (ti < 0) continue;
+      const t = columns(s, useComp, editedSpill, derived)[ti]!;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const v of t) if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (hi > lo && !(span >= hi - lo)) span = hi - lo;
+    }
+    return span / 100;
+  };
   // Histogram overlays: other samples and populations drawn as extra lines; keys are "sampleId|populationId".
   const overlayOptions = histogram
     ? samples.flatMap((s) => [{ id: "all", path: "All events" }, ...populations.map((p) => ({ id: p.id, path: pathOf(populations, p.id) }))]
@@ -928,6 +964,7 @@ export function App() {
         onClean={() => setCleaning(true)}
         onTrack={() => setTracking(true)}
         onCompare={() => setComparing(true)}
+        onKinetics={() => setKineticsOpen(true)}
         onNormalise={() => setNormalising(true)}
         onExportEvents={() => setExportingEvents(true)}
         onDerive={() => setDeriving(true)}
@@ -1159,11 +1196,23 @@ export function App() {
           onClose={() => setTracking(false)}
         />
       )}
+      {kineticsOpen && (
+        <KineticsDialog
+          samples={timedSamples.map((s) => s.name)}
+          populations={[{ id: "all", path: "All events" }, ...populations.map((p) => ({ id: p.id, path: pathOf(populations, p.id) }))]}
+          channels={(timedSamples[0]?.names ?? []).filter((_, i) => i !== findTime(timedSamples[0]!.names)).map((n) => ({ name: n, label: paramLabel(timedSamples[0]!, n) }))}
+          defaultWidth={kineticsWidth()}
+          compute={kineticsValues}
+          onExportCsv={(file, header, rows) => download(file, toCsv(header, rows), "text/csv")}
+          onExportSvg={(svg) => download("cytopop-kinetics.svg", svg, "image/svg+xml")}
+          onClose={() => setKineticsOpen(false)}
+        />
+      )}
       {comparing && (
         <CompareDialog
-          samples={shownSamples.map((s) => s.name)}
+          samples={timedSamples.map((s) => s.name)}
           populations={[{ id: "all", path: "All events" }, ...populations.map((p) => ({ id: p.id, path: pathOf(populations, p.id) }))]}
-          channels={(sample?.names ?? []).map((n) => ({ name: n, label: paramLabel(sample!, n) }))}
+          channels={(timedSamples[0]?.names ?? []).filter((_, i) => i !== findTime(timedSamples[0]!.names)).map((n) => ({ name: n, label: paramLabel(timedSamples[0]!, n) }))}
           compute={compareValues}
           subtract={subtractValues}
           onExportCsv={(header, rows) => download("cytopop-compare.csv", toCsv(header, rows), "text/csv")}
