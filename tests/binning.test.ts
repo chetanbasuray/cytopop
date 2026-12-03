@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { probabilityBinning, SIGNIFICANT } from "../src/core/binning";
+import { describe, expect, test } from "bun:test";
+import { probabilityBinning, SIGNIFICANT, subtractHistograms } from "../src/core/binning";
 
 // Deterministic normal values (Box-Muller over mulberry32), so the test never flakes.
 function normals(n: number, mean: number, seed: number): Float64Array {
@@ -44,4 +44,27 @@ test("masks and undefined values are left out; an empty side gives NaN", () => {
   expect(empty!.t).toBeNaN();
   const [ties] = probabilityBinning({ cols: [new Float32Array(100).fill(1)] }, [{ cols: [new Float32Array(100).fill(1)] }]);
   expect(ties!.bins).toBe(1);
+});
+
+describe("subtractHistograms", () => {
+  test("normalises counts and reports the excess", () => {
+    const control = Float64Array.from({ length: 1000 }, (_, i) => i % 10); // 0..9, uniform
+    const sample = Float64Array.from({ length: 200 }, (_, i) => (i < 140 ? i % 10 : 50)); // 30% moved to 50
+    const r = subtractHistograms({ values: control }, { values: sample }, 60);
+    expect(r.control.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
+    expect(r.sample.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
+    expect(r.positive).toBeCloseTo(30, 6);
+    expect(r.edges.length).toBe(61);
+  });
+  test("identical histograms have no excess; masks and NaN are dropped", () => {
+    const v = Float64Array.from([1, 2, 3, NaN, 100]);
+    const r = subtractHistograms({ values: v, mask: Uint8Array.from([1, 1, 1, 1, 0]) }, { values: Float64Array.from([3, 2, 1]) }, 4);
+    expect(r.positive).toBe(0);
+  });
+  test("empty side gives NaN, all-equal values one span", () => {
+    expect(subtractHistograms({ values: [] }, { values: [1] }).positive).toBeNaN();
+    const r = subtractHistograms({ values: [5, 5] }, { values: [5] }, 3);
+    expect(r.control[0]).toBe(1);
+    expect(r.positive).toBe(0);
+  });
 });
