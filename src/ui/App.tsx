@@ -5,7 +5,7 @@ import { FcsError, parseFcs, type FcsFile } from "../core/fcs";
 import { percentileOf, splitEdge, withThresholds, type Dimension, type Gate, type Quadrant, type Threshold } from "../core/gates";
 import { linkSibling } from "../core/gate-edit";
 import { fromSpec, scaledColumn } from "../core/transforms";
-import { probabilityBinning, type BinningResult } from "../core/binning";
+import { probabilityBinning, subtractHistograms, type BinningResult } from "../core/binning";
 import { batchDensities, displayQuantiles, METHOD, type ChannelMap } from "../core/normalise";
 import { readWsp } from "../core/wsp";
 import { writeWsp } from "../core/wsp-write";
@@ -758,8 +758,7 @@ export function App() {
       }
     });
   // Probability binning of each shown sample against the control, on the channels' display scales.
-  const compareValues = (control: string, populationId: string, channels: string[]): { name: string; result: BinningResult }[] => {
-    const eventsOf = (s: Sample) => {
+  const compareEvents = (s: Sample, populationId: string, channels: string[]) => {
       const data = columns(s, useComp, editedSpill, derived);
       const raw = channels.map((ch) => data[s.names.indexOf(ch)]);
       if (raw.some((c) => !c)) return undefined;
@@ -769,7 +768,9 @@ export function App() {
       } catch {
         return undefined;
       }
-    };
+  };
+  const compareValues = (control: string, populationId: string, channels: string[]): { name: string; result: BinningResult }[] => {
+    const eventsOf = (s: Sample) => compareEvents(s, populationId, channels);
     const ctrl = shownSamples.find((s) => s.name === control);
     const others = shownSamples.filter((s) => s !== ctrl);
     const none: BinningResult = { bins: 0, chi2: NaN, t: NaN, positive: NaN };
@@ -779,6 +780,14 @@ export function App() {
     const scored = probabilityBinning(base, ev.filter((e) => !!e));
     let k = 0;
     return others.map((s, i) => ({ name: s.name, result: ev[i] ? scored[k++]! : none }));
+  };
+  const subtractValues = (control: string, populationId: string, channel: string, sampleName: string) => {
+    const of = (name: string) => {
+      const s = shownSamples.find((q) => q.name === name);
+      const e = s && compareEvents(s, populationId, [channel]);
+      return e ? { values: e.cols[0]!, mask: e.mask } : { values: [] };
+    };
+    return subtractHistograms(of(control), of(sampleName));
   };
   // Histogram overlays: other samples and populations drawn as extra lines; keys are "sampleId|populationId".
   const overlayOptions = histogram
@@ -1156,6 +1165,7 @@ export function App() {
           populations={[{ id: "all", path: "All events" }, ...populations.map((p) => ({ id: p.id, path: pathOf(populations, p.id) }))]}
           channels={(sample?.names ?? []).map((n) => ({ name: n, label: paramLabel(sample!, n) }))}
           compute={compareValues}
+          subtract={subtractValues}
           onExportCsv={(header, rows) => download("cytopop-compare.csv", toCsv(header, rows), "text/csv")}
           onClose={() => setComparing(false)}
         />

@@ -85,3 +85,41 @@ export function probabilityBinning(
     return { bins: b, chi2, t: Math.max(0, (chi2 - b / n) / (Math.sqrt(b) / n)), positive: 100 * positive };
   });
 }
+
+/** Two histograms on shared bins, as fractions of each one's events, and the sample's excess over the control. */
+export interface Subtraction {
+  edges: Float64Array; // bins + 1 edges, in the values' units
+  control: Float64Array; // fraction of the control's events per bin
+  sample: Float64Array;
+  positive: number; // % of the sample's events above the control, summed over bins where sample > control
+}
+
+/**
+ * Histogram subtraction: both histograms are normalised to fractions so samples with different
+ * event counts compare fairly, then the sample's excess over the control is summed.
+ */
+export function subtractHistograms(
+  control: { values: ArrayLike<number>; mask?: Uint8Array },
+  sample: { values: ArrayLike<number>; mask?: Uint8Array },
+  bins = 128,
+): Subtraction {
+  const c = usable([control.values], control.mask).map((i) => control.values[i]!);
+  const s = usable([sample.values], sample.mask).map((i) => sample.values[i]!);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of [...c, ...s]) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  if (!(hi > lo)) hi = lo + 1; // all equal or empty: one usable span so every value lands in bin 0
+  const edges = Float64Array.from({ length: bins + 1 }, (_, i) => lo + ((hi - lo) * i) / bins);
+  const hist = (vs: number[]) => {
+    const h = new Float64Array(bins);
+    for (const v of vs) h[Math.min(bins - 1, Math.floor(((v - lo) / (hi - lo)) * bins))]! += 1 / vs.length;
+    return h;
+  };
+  const hc = hist(c);
+  const hs = hist(s);
+  const positive = c.length && s.length ? 100 * hs.reduce((a, q, i) => a + Math.max(0, q - hc[i]!), 0) : NaN;
+  return { edges, control: hc, sample: hs, positive };
+}
