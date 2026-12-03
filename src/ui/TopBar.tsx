@@ -5,6 +5,7 @@ import TimelineOutlined from "@mui/icons-material/TimelineOutlined";
 import CompareArrowsOutlined from "@mui/icons-material/CompareArrowsOutlined";
 import ShowChartOutlined from "@mui/icons-material/ShowChartOutlined";
 import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
+import BubbleChartOutlined from "@mui/icons-material/BubbleChartOutlined";
 import AlignVerticalCenterOutlined from "@mui/icons-material/AlignVerticalCenterOutlined";
 import CleaningServicesOutlined from "@mui/icons-material/CleaningServicesOutlined";
 import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
@@ -80,6 +81,7 @@ export function TopBar(props: {
   onCompare: () => void;
   onKinetics: () => void;
   onGroupStats: () => void;
+  onAbundance: () => void;
   onNormalise: () => void;
   onExportEvents: () => void;
   onDerive: () => void;
@@ -240,6 +242,15 @@ export function TopBar(props: {
           >
             <ListItemIcon><BarChartOutlined fontSize="small" /></ListItemIcon>
             <ListItemText>Compare groups</ListItemText>
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
+              props.onAbundance();
+              setAnchor(null);
+            }}
+          >
+            <ListItemIcon><BubbleChartOutlined fontSize="small" /></ListItemIcon>
+            <ListItemText>Differential abundance</ListItemText>
           </MenuItem>
           <MenuItem
             onClick={() => {
